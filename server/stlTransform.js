@@ -392,12 +392,16 @@ export function autoPackBeds(items, printer, { gap = 10, margin = 10, allowMulti
           shelf.usedX = xStart + ori.w;
           const cx = -usableW / 2 + xStart + ori.w / 2;
           const cy = -usableH / 2 + shelf.y + ori.h / 2;
-          bed.placements.push({
+          const placement = {
             id: item.id,
             posX: +cx.toFixed(1),
             posY: +cy.toFixed(1),
+            w: ori.w,
+            h: ori.h,
             rotZAdd: ori.rotZAdd,
-          });
+          };
+          shelf.items.push(placement);
+          bed.placements.push(placement);
           return true;
         }
       }
@@ -405,29 +409,31 @@ export function autoPackBeds(items, printer, { gap = 10, margin = 10, allowMulti
       // Open a new shelf
       const usedY = bed.shelves.reduce((acc, s) => acc + s.height + gap, 0);
       if (usedY + ori.h <= usableH) {
-        const shelf = { y: usedY, height: ori.h, usedX: ori.w };
+        const shelf = { y: usedY, height: ori.h, usedX: ori.w, items: [] };
         bed.shelves.push(shelf);
         const cx = -usableW / 2 + ori.w / 2;
         const cy = -usableH / 2 + shelf.y + ori.h / 2;
-        bed.placements.push({
+        const placement = {
           id: item.id,
           posX: +cx.toFixed(1),
           posY: +cy.toFixed(1),
+          w: ori.w,
+          h: ori.h,
           rotZAdd: ori.rotZAdd,
-        });
+        };
+        shelf.items.push(placement);
+        bed.placements.push(placement);
         return true;
       }
     }
     return false;
   };
 
-  const results = [];
+  const unplacedResults = [];
   for (const item of sorted) {
     let placed = false;
     for (let bIdx = 0; bIdx < beds.length; bIdx++) {
       if (tryPlaceOnBed(beds[bIdx], item)) {
-        const last = beds[bIdx].placements[beds[bIdx].placements.length - 1];
-        results.push({ ...last, bedIndex: bIdx, fits: true });
         placed = true;
         break;
       }
@@ -438,18 +444,57 @@ export function autoPackBeds(items, printer, { gap = 10, margin = 10, allowMulti
         const newBed = makeBed();
         beds.push(newBed);
         const bIdx = beds.length - 1;
-        if (tryPlaceOnBed(newBed, item)) {
-          const last = newBed.placements[newBed.placements.length - 1];
-          results.push({ ...last, bedIndex: bIdx, fits: true });
-        } else {
-          // Object itself exceeds single bed dimensions
-          results.push({ id: item.id, bedIndex: bIdx, posX: 0, posY: 0, rotZAdd: 0, fits: false });
+        if (!tryPlaceOnBed(newBed, item)) {
+          // Object itself exceeds single bed dimensions -> still center at (0, 0)
+          unplacedResults.push({ id: item.id, bedIndex: bIdx, posX: 0, posY: 0, rotZAdd: 0, fits: false });
         }
       } else {
-        results.push({ id: item.id, bedIndex: 0, posX: 0, posY: 0, rotZAdd: 0, fits: false });
+        unplacedResults.push({ id: item.id, bedIndex: 0, posX: 0, posY: 0, rotZAdd: 0, fits: false });
       }
     }
   }
 
+  // Center-first layout: center each shelf row horizontally around X = 0
+  // and center the combined vertical footprint of every bed around Y = 0
+  const results = [];
+  for (let bIdx = 0; bIdx < beds.length; bIdx++) {
+    const bed = beds[bIdx];
+    if (!bed.placements.length) continue;
+
+    // 1. Center each shelf row in X
+    for (const shelf of bed.shelves) {
+      if (!shelf.items.length) continue;
+      let rowMinX = Infinity, rowMaxX = -Infinity;
+      for (const p of shelf.items) {
+        rowMinX = Math.min(rowMinX, p.posX - p.w / 2);
+        rowMaxX = Math.max(rowMaxX, p.posX + p.w / 2);
+      }
+      const rowMidX = (rowMinX + rowMaxX) / 2;
+      for (const p of shelf.items) {
+        p.posX = +(p.posX - rowMidX).toFixed(1);
+      }
+    }
+
+    // 2. Center entire bed cluster in Y
+    let minY = Infinity, maxY = -Infinity;
+    for (const p of bed.placements) {
+      minY = Math.min(minY, p.posY - p.h / 2);
+      maxY = Math.max(maxY, p.posY + p.h / 2);
+    }
+    const midY = (minY + maxY) / 2;
+
+    for (const p of bed.placements) {
+      results.push({
+        id: p.id,
+        bedIndex: bIdx,
+        posX: p.posX,
+        posY: +(p.posY - midY).toFixed(1),
+        rotZAdd: p.rotZAdd,
+        fits: true,
+      });
+    }
+  }
+
+  results.push(...unplacedResults);
   return { bedCount: beds.length, placements: results };
 }

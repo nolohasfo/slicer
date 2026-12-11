@@ -34,10 +34,10 @@ const DEFAULT_TRANSFORM = {
 };
 
 const DEFAULT_AMS_SLOTS = [
-  { slot: 0, name: 'Slot 1 (Emerald)', color: '#10b981', filamentId: 'PLA' },
-  { slot: 1, name: 'Slot 2 (Amber)', color: '#f59e0b', filamentId: 'PLA' },
-  { slot: 2, name: 'Slot 3 (Sky Blue)', color: '#38bdf8', filamentId: 'PLA' },
-  { slot: 3, name: 'Slot 4 (Crimson)', color: '#f43f5e', filamentId: 'PLA' },
+  { slot: 0, name: 'Slot 1 (Crimson)', color: '#D90429', filamentId: 'PLA' },
+  { slot: 1, name: 'Slot 2 (Royal Gold)', color: '#D4AF37', filamentId: 'PLA' },
+  { slot: 2, name: 'Slot 3 (Alabaster)', color: '#F4F4F6', filamentId: 'PLA' },
+  { slot: 3, name: 'Slot 4 (Steel)', color: '#71717A', filamentId: 'PLA' },
 ];
 
 export default function App() {
@@ -497,7 +497,7 @@ export default function App() {
       </header>
 
       {!config ? (
-        <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: '#8b95a7' }}>
+        <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)' }}>
           Memuat konfigurasi LION KING 67 Slicer...
         </div>
       ) : tab === 'lab' ? (
@@ -555,7 +555,7 @@ export default function App() {
                     >
                       <span>Bed {idx + 1}</span>
                       <span className="bed-tab-count">{count}</span>
-                      {sliced && <span style={{ color: '#10b981' }}>●</span>}
+                      {sliced && <span className="bed-sliced-dot">●</span>}
                     </button>
                   );
                 })}
@@ -630,14 +630,7 @@ export default function App() {
                 </div>
 
                 {bedStats && viewMode === 'model' && (
-                  <div
-                    className="overlay-pill mono"
-                    style={
-                      bedStats.outOfBounds
-                        ? { borderColor: '#ef4444', color: '#fca5a5' }
-                        : undefined
-                    }
-                  >
+                  <div className={`overlay-pill mono ${bedStats.outOfBounds ? 'bounds-warn' : ''}`}>
                     {bedStats.outOfBounds && <AlertTriangle size={14} />}
                     Bed {activeBedIndex + 1}: {bedStats.sizeX} × {bedStats.sizeY} × {bedStats.sizeZ} mm
                   </div>
@@ -645,7 +638,7 @@ export default function App() {
 
                 {viewMode === 'gcode' && activeGcodePreview && (
                   <div className="overlay-pill mono">
-                    <Layers size={14} style={{ color: '#10b981' }} />
+                    <Layers size={14} style={{ color: 'var(--accent-gold)' }} />
                     G-code Bed {activeBedIndex + 1} · {activeGcodePreview.totalLayers} layers
                     {activeGcodePreview.hasNonPlanar && (
                       <span className="badge-mini info">Non-Planar</span>
@@ -699,7 +692,7 @@ export default function App() {
                     className={`dropzone-card ${dragging ? 'dragging' : ''}`}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <Upload size={32} style={{ color: '#10b981', margin: '0 auto' }} />
+                    <Upload size={32} style={{ color: 'var(--accent-crimson)', margin: '0 auto' }} />
                     <h2>{uploading ? 'Mengunggah STL...' : 'Drop 1 atau banyak file .STL di sini'}</h2>
                     <p>
                       Mendukung Multi-Bed, Auto Placement (Auto Tidurkan), Auto Brim/Support, AMS Multi-Warna & Non-Planar.

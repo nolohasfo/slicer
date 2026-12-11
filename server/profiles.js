@@ -110,10 +110,10 @@ export const PRINTERS = {
 export const CREALITY_PRINTERS = PRINTERS;
 
 export const DEFAULT_AMS_SLOTS = [
-  { slot: 0, name: 'Slot 1 (Emerald)', color: '#10b981', filamentId: 'PLA' },
-  { slot: 1, name: 'Slot 2 (Amber)', color: '#f59e0b', filamentId: 'PLA' },
-  { slot: 2, name: 'Slot 3 (Sky Blue)', color: '#38bdf8', filamentId: 'PLA' },
-  { slot: 3, name: 'Slot 4 (Crimson)', color: '#f43f5e', filamentId: 'PLA' },
+  { slot: 0, name: 'Slot 1 (Crimson)', color: '#D90429', filamentId: 'PLA' },
+  { slot: 1, name: 'Slot 2 (Royal Gold)', color: '#D4AF37', filamentId: 'PLA' },
+  { slot: 2, name: 'Slot 3 (Alabaster)', color: '#F4F4F6', filamentId: 'PLA' },
+  { slot: 3, name: 'Slot 4 (Steel)', color: '#71717A', filamentId: 'PLA' },
 ];
 
 export const FILAMENTS = {

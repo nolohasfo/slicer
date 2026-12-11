@@ -71,6 +71,7 @@ export default function SlicePanel({
         <div className="field">
           <input
             type="text"
+            className="mono"
             placeholder="Contoh: casing_proyek_v1 (kosong = nama STL)"
             value={outputBaseName}
             onChange={(e) => onOutputBaseNameChange(e.target.value)}
@@ -88,7 +89,7 @@ export default function SlicePanel({
             <Printer size={14} /> Pilih Printer
           </span>
           {selectedPrinter && (
-            <span className="mono" style={{ fontSize: 11, color: '#10b981' }}>
+            <span className="gold-readout">
               {selectedPrinter.bedX}×{selectedPrinter.bedY}×{selectedPrinter.bedZ} mm
             </span>
           )}
@@ -121,7 +122,7 @@ export default function SlicePanel({
             <Flame size={14} /> Filamen & Suhu
           </span>
           {selectedFilament && (
-            <span className="mono" style={{ fontSize: 11 }}>
+            <span className="gold-readout">
               {selectedFilament.density} g/cm³
             </span>
           )}
@@ -276,7 +277,7 @@ export default function SlicePanel({
 
         <label className="toggle-row">
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Sparkles size={13} style={{ color: '#10b981' }} />
+            <Sparkles size={13} style={{ color: 'var(--accent-gold)' }} />
             Auto Deteksi Brim & Support per Objek
           </span>
           <input
@@ -314,7 +315,7 @@ export default function SlicePanel({
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Palette size={14} /> AMS Multi-Warna (Warnai di Web)
           </span>
-          <span className="mono" style={{ fontSize: 10.5, color: selectedPrinter?.supportsAms ? '#10b981' : '#f59e0b' }}>
+          <span className="gold-readout">
             {selectedPrinter?.supportsAms ? 'Bambu AMS (T0–T3)' : 'Manual M600'}
           </span>
         </div>

@@ -24,12 +24,12 @@ export default function ReportPanel({
   const finalDownloadHref = `${downloadUrl}${downloadUrl.includes('?') ? '&' : '?'}name=${encodeURIComponent(cleanName)}`;
 
   return (
-    <div className="section-card" style={{ borderColor: 'rgba(16, 185, 129, 0.45)' }}>
+    <div className="section-card report-card">
       <div className="section-title">
-        <span style={{ color: '#10b981' }}>
+        <span style={{ color: 'var(--accent-gold)' }}>
           Hasil Slice {bedResults.length > 1 ? `(Bed ${activeResult.bedIndex + 1}/${bedResults.length})` : ''}
         </span>
-        <span className="mono" style={{ fontSize: 11 }}>{analysis.filament}</span>
+        <span className="gold-readout">{analysis.filament}</span>
       </div>
 
       {/* Multi-bed switcher inside report */}
@@ -53,6 +53,7 @@ export default function ReportPanel({
         <label>Edit Nama File Download</label>
         <input
           type="text"
+          className="mono"
           value={customName}
           onChange={(e) => setCustomName(e.target.value)}
         />

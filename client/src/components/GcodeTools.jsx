@@ -82,7 +82,7 @@ export default function GcodeTools({ config, activeJob, onJobUpdated }) {
             type="file"
             accept=".gcode,.gco,.g"
             onChange={(e) => setGcodeFile(e.target.files?.[0] || null)}
-            style={{ color: '#e6eaf2' }}
+            style={{ color: 'var(--text-primary)' }}
           />
           <div className="field-grid">
             <div className="field">
@@ -237,7 +237,7 @@ export default function GcodeTools({ config, activeJob, onJobUpdated }) {
           <ReportPanel result={activeJob} />
         ) : (
           <div className="section-card" style={{ padding: 28, textAlign: 'center' }}>
-            <Download size={28} style={{ margin: '0 auto 10px', color: '#8b95a7' }} />
+            <Download size={28} style={{ margin: '0 auto 10px', color: 'var(--text-secondary)' }} />
             <div style={{ fontWeight: 600 }}>Belum ada laporan G-code</div>
             <div className="note-text" style={{ marginTop: 6 }}>
               Upload file .gcode di sebelah kiri atau slice model STL terlebih dahulu untuk melihat gramasi, waktu cetak, dan validasi keamanan.

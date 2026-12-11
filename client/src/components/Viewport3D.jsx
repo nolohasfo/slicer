@@ -152,9 +152,9 @@ export default function Viewport3D({
 
     const plateGeo = new THREE.PlaneGeometry(bedX, bedY);
     const plateMat = new THREE.MeshStandardMaterial({
-      color: 0x181e29,
-      roughness: 0.85,
-      metalness: 0.1,
+      color: 0x111116,
+      roughness: 0.88,
+      metalness: 0.12,
       side: THREE.DoubleSide,
     });
     const plate = new THREE.Mesh(plateGeo, plateMat);
@@ -164,13 +164,13 @@ export default function Viewport3D({
 
     const gridSize = Math.max(bedX, bedY);
     const step = gridSize >= 400 ? 25 : 10;
-    const grid = new THREE.GridHelper(gridSize, Math.round(gridSize / step), 0x334155, 0x1f2735);
+    const grid = new THREE.GridHelper(gridSize, Math.round(gridSize / step), 0x2e2e3a, 0x1f1f28);
     grid.scale.set(bedX / gridSize, 1, bedY / gridSize);
     bedGroup.add(grid);
 
     const boxGeo = new THREE.BoxGeometry(bedX, bedZ, bedY);
     const edges = new THREE.EdgesGeometry(boxGeo);
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.45 });
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xd90429, transparent: true, opacity: 0.35 });
     const cage = new THREE.LineSegments(edges, lineMat);
     cage.position.y = bedZ / 2;
     bedGroup.add(cage);
@@ -282,7 +282,7 @@ export default function Viewport3D({
         totalMaxZ = Math.max(totalMaxZ, fb.max.y);
 
         const isSelected = obj.id === selectedObjectId;
-        const slotColor = slotColorMap.get(obj.amsSlot ?? 0) || new THREE.Color(0x10b981);
+        const slotColor = slotColorMap.get(obj.amsSlot ?? 0) || new THREE.Color(0xd8d8e0);
 
         let mat;
         if (!objOut && amsEnabled && sortedBands.length > 0) {
@@ -303,16 +303,16 @@ export default function Viewport3D({
           geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
           mat = new THREE.MeshStandardMaterial({
             vertexColors: true,
-            roughness: 0.42,
-            metalness: 0.1,
-            emissive: isSelected ? new THREE.Color(0x14332a) : new THREE.Color(0x000000),
+            roughness: 0.38,
+            metalness: 0.14,
+            emissive: isSelected ? new THREE.Color(0x2d030b) : new THREE.Color(0x000000),
           });
         } else {
           mat = new THREE.MeshStandardMaterial({
-            color: objOut ? 0xef4444 : amsEnabled ? slotColor : 0x10b981,
-            roughness: 0.42,
-            metalness: 0.12,
-            emissive: isSelected ? new THREE.Color(0x13382c) : new THREE.Color(0x000000),
+            color: objOut ? 0xd90429 : amsEnabled ? slotColor : 0xd8d8e0,
+            roughness: 0.38,
+            metalness: 0.16,
+            emissive: isSelected ? new THREE.Color(0x2d030b) : new THREE.Color(0x000000),
           });
         }
 
@@ -361,13 +361,13 @@ export default function Viewport3D({
     const maxIdx = Math.max(0, Math.min(gcodeMaxLayer, gcodePreview.layers.length - 1));
 
     const slotColors = [
-      new THREE.Color(amsSlots[0]?.color || '#10b981'),
-      new THREE.Color(amsSlots[1]?.color || '#f59e0b'),
-      new THREE.Color(amsSlots[2]?.color || '#38bdf8'),
-      new THREE.Color(amsSlots[3]?.color || '#f43f5e'),
+      new THREE.Color(amsSlots[0]?.color || '#D90429'),
+      new THREE.Color(amsSlots[1]?.color || '#D4AF37'),
+      new THREE.Color(amsSlots[2]?.color || '#F4F4F6'),
+      new THREE.Color(amsSlots[3]?.color || '#71717A'),
     ];
-    const supportColor = new THREE.Color('#22d3ee');
-    const travelColor = new THREE.Color('#475569');
+    const supportColor = new THREE.Color('#D4AF37');
+    const travelColor = new THREE.Color('#3A3A48');
 
     const positions = [];
     const colors = [];
