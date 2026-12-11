@@ -5,7 +5,9 @@ import ReportPanel from './ReportPanel.jsx';
 
 export default function GcodeTools({ config, activeJob, onJobUpdated }) {
   const [gcodeFile, setGcodeFile] = useState(null);
-  const [printerId, setPrinterId] = useState(activeJob?.printerId || 'ender3_v3_se');
+  const [printerId, setPrinterId] = useState(
+    activeJob?.printerId || config?.defaultPrinterId || 'creality_ender3_v2'
+  );
   const [filamentId, setFilamentId] = useState(activeJob?.filamentId || 'PLA');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

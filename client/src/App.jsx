@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Box,
   Upload,
@@ -8,6 +8,14 @@ import {
   AlertTriangle,
   Loader2,
   FlipHorizontal2,
+  LayoutGrid,
+  SplitSquareHorizontal,
+  ArrowDownToLine,
+  Eye,
+  Plus,
+  Trash2,
+  Copy,
+  Layers,
 } from 'lucide-react';
 import { apiUrl } from './api.js';
 import Viewport3D from './components/Viewport3D.jsx';
@@ -25,16 +33,37 @@ const DEFAULT_TRANSFORM = {
   mirrorX: false,
 };
 
+const DEFAULT_AMS_SLOTS = [
+  { slot: 0, name: 'Slot 1 (Emerald)', color: '#10b981', filamentId: 'PLA' },
+  { slot: 1, name: 'Slot 2 (Amber)', color: '#f59e0b', filamentId: 'PLA' },
+  { slot: 2, name: 'Slot 3 (Sky Blue)', color: '#38bdf8', filamentId: 'PLA' },
+  { slot: 3, name: 'Slot 4 (Crimson)', color: '#f43f5e', filamentId: 'PLA' },
+];
+
 export default function App() {
   const [tab, setTab] = useState('slicer'); // 'slicer' | 'lab'
   const [config, setConfig] = useState(null);
-  const [model, setModel] = useState(null);
-  const [transform, setTransform] = useState(DEFAULT_TRANSFORM);
-  const [computedSize, setComputedSize] = useState(null);
+
+  // Multi-object & Multi-bed state
+  const [objects, setObjects] = useState([]);
+  const [selectedObjectId, setSelectedObjectId] = useState(null);
+  const [bedCount, setBedCount] = useState(1);
+  const [activeBedIndex, setActiveBedIndex] = useState(0);
+  const [bedStats, setBedStats] = useState(null);
   const [dragging, setDragging] = useState(false);
 
+  // Output filename (editable)
+  const [outputBaseName, setOutputBaseName] = useState('');
+
+  // G-code 3D preview state (supports multiple beds!)
+  const [viewMode, setViewMode] = useState('model'); // 'model' | 'gcode'
+  const [gcodePreviews, setGcodePreviews] = useState({}); // bedIndex -> preview data
+  const [gcodeMaxLayer, setGcodeMaxLayer] = useState(0);
+  const [showTravel, setShowTravel] = useState(false);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+
   const [settings, setSettings] = useState({
-    printerId: 'ender3_v3_se',
+    printerId: 'creality_ender3_v2',
     filamentId: 'PLA',
     presetId: 'balanced',
     firstLayerNozzle: 210,
@@ -51,24 +80,71 @@ export default function App() {
     combineInfill: false,
     speedMultiplier: 1.0,
     nozzleBump: 0,
+    autoBrimSupport: true,
     enableSupport: false,
     brimWidth: 0,
+    // AMS Multi-Color
+    amsEnabled: false,
+    amsSlots: DEFAULT_AMS_SLOTS,
+    colorBands: [
+      { id: 1, minZ: 0, slot: 0 },
+      { id: 2, minZ: 10, slot: 1 },
+    ],
+    // Non-Planar System
+    enableNonPlanar: false,
+    nonPlanarAmplitude: 0.4,
+    nonPlanarMaxAngle: 12,
+    nonPlanarStartPct: 70,
   });
 
   const [uploading, setUploading] = useState(false);
+  const [arranging, setArranging] = useState(false);
   const [slicing, setSlicing] = useState(false);
   const [error, setError] = useState('');
-  const [sliceResult, setSliceResult] = useState(null);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [bedResults, setBedResults] = useState([]); // array of sliced bed results
+  const [activeLabJob, setActiveLabJob] = useState(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
     fetch(apiUrl('/api/config'))
       .then((r) => r.json())
-      .then((data) => setConfig(data))
+      .then((data) => {
+        setConfig(data);
+        setSettings((prev) => ({
+          ...prev,
+          printerId: data.defaultPrinterId || data.printers?.[0]?.id || 'creality_ender3_v2',
+          amsSlots: data.defaultAmsSlots || prev.amsSlots,
+        }));
+      })
       .catch(() => setError('Gagal terhubung ke server slicer backend.'));
   }, []);
 
   const selectedPrinter = config?.printers.find((p) => p.id === settings.printerId);
+
+  const activeBedObjects = useMemo(
+    () => objects.filter((o) => o.bedIndex === activeBedIndex),
+    [objects, activeBedIndex]
+  );
+
+  const selectedObject = useMemo(
+    () => objects.find((o) => o.id === selectedObjectId) || activeBedObjects[0] || null,
+    [objects, selectedObjectId, activeBedObjects]
+  );
+
+  const hasEmbeddedColors = useMemo(
+    () => objects.some((o) => o.hasEmbeddedColors),
+    [objects]
+  );
+
+  const activeGcodePreview = gcodePreviews[activeBedIndex] || null;
+
+  // Keep gcodeMaxLayer synced when switching bed preview
+  useEffect(() => {
+    if (activeGcodePreview) {
+      setGcodeMaxLayer(Math.max(0, activeGcodePreview.totalLayers - 1));
+    }
+  }, [activeGcodePreview]);
 
   const handleSelectFilament = (filamentId) => {
     const f = config?.filaments.find((item) => item.id === filamentId);
@@ -103,19 +179,49 @@ export default function App() {
     }));
   };
 
-  const uploadStlFile = async (file) => {
-    if (!file) return;
+  const uploadStlFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.stl'));
+    if (!files.length) return;
+
     setUploading(true);
     setError('');
-    setSliceResult(null);
+    setStatusMsg('');
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      files.forEach((f) => fd.append('files', f));
       const res = await fetch(apiUrl('/api/upload-stl'), { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload STL gagal.');
-      setModel({ ...data, previewUrl: apiUrl(data.previewUrl) });
-      setTransform(DEFAULT_TRANSFORM);
+
+      const uploadedModels = data.models || [data];
+      const newObjs = uploadedModels.map((m, idx) => ({
+        id: `${m.modelId}_${Date.now()}_${idx}`,
+        modelId: m.modelId,
+        filename: m.filename,
+        previewUrl: apiUrl(m.previewUrl),
+        bounds: m.bounds,
+        layFlatRot: m.layFlat,
+        layFlat: false,
+        bedIndex: activeBedIndex,
+        posX: 0,
+        posY: 0,
+        transform: { ...DEFAULT_TRANSFORM },
+        analysis: m.analysis,
+        needsSupport: Boolean(m.analysis?.needsSupport),
+        needsBrim: Boolean(m.analysis?.needsBrim),
+        brimWidth: m.analysis?.recommendedBrimWidth || 0,
+        amsSlot: (objects.length + idx) % 4,
+        hasEmbeddedColors: Boolean(m.hasEmbeddedColors),
+        detectedColors: m.detectedColors || [],
+      }));
+
+      setObjects((prev) => [...prev, ...newObjs]);
+      setSelectedObjectId(newObjs[0].id);
+      if (!outputBaseName && newObjs[0]) {
+        setOutputBaseName(newObjs[0].filename.replace(/\.stl$/i, ''));
+      }
+      setViewMode('model');
+      setStatusMsg(`${newObjs.length} file STL ditambahkan ke Bed ${activeBedIndex + 1}.`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -123,28 +229,220 @@ export default function App() {
     }
   };
 
-  const handleSlice = async () => {
-    if (!model) return;
-    setSlicing(true);
-    setError('');
+  const updateObject = (id, updater) => {
+    setObjects((prev) =>
+      prev.map((o) => (o.id === id ? (typeof updater === 'function' ? updater(o) : { ...o, ...updater }) : o))
+    );
+  };
+
+  const reAnalyzeObject = async (obj) => {
     try {
-      const res = await fetch(apiUrl('/api/slice'), {
+      const res = await fetch(apiUrl('/api/analyze-objects'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          modelId: model.modelId,
-          transform,
+          objects: [{ id: obj.id, modelId: obj.modelId, transform: obj.transform }],
+          filamentId: settings.filamentId,
+        }),
+      });
+      const data = await res.json();
+      const hit = data.results?.[0];
+      if (hit?.analysis) {
+        updateObject(obj.id, {
+          analysis: hit.analysis,
+          needsSupport: hit.analysis.needsSupport,
+          needsBrim: hit.analysis.needsBrim,
+          brimWidth: hit.analysis.recommendedBrimWidth || 0,
+        });
+      }
+    } catch {}
+  };
+
+  // Toggle "Tidurkan" (Lay Flat) vs Upright for selected object
+  const toggleLayFlat = (obj) => {
+    if (!obj) return;
+    const nextLayFlat = !obj.layFlat;
+    const lf = obj.layFlatRot || { rotateX: 0, rotateY: 0, rotateZ: 0 };
+    const nextTransform = nextLayFlat
+      ? { ...obj.transform, rotateX: lf.rotateX, rotateY: lf.rotateY, rotateZ: lf.rotateZ }
+      : { ...obj.transform, rotateX: 0, rotateY: 0, rotateZ: 0 };
+
+    const updated = { ...obj, layFlat: nextLayFlat, transform: nextTransform };
+    updateObject(obj.id, updated);
+    reAnalyzeObject(updated);
+  };
+
+  // Auto Placement (automatically lays flat!) OR Auto Split Multi-Bed
+  const runAutoArrange = async ({ allowMultiBed }) => {
+    if (!objects.length) return;
+    setArranging(true);
+    setError('');
+    setStatusMsg('');
+    try {
+      const res = await fetch(apiUrl('/api/auto-arrange'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          objects: objects.map((o) => ({
+            id: o.id,
+            modelId: o.modelId,
+            transform: o.transform,
+            layFlat: true,
+          })),
+          printerId: settings.printerId,
+          filamentId: settings.filamentId,
+          forceLayFlat: true, // Rule #7: Auto placement always auto-lays-flat!
+          allowMultiBed,
+          gap: 10,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Auto arrange gagal.');
+
+      const mapById = new Map(data.placements.map((p) => [p.id, p]));
+      setObjects((prev) =>
+        prev.map((o) => {
+          const p = mapById.get(o.id);
+          if (!p) return o;
+          return {
+            ...o,
+            bedIndex: p.bedIndex,
+            posX: p.posX,
+            posY: p.posY,
+            layFlat: true,
+            transform: p.transform,
+            analysis: p.analysis || o.analysis,
+            needsSupport: p.analysis ? p.analysis.needsSupport : o.needsSupport,
+            needsBrim: p.analysis ? p.analysis.needsBrim : o.needsBrim,
+            brimWidth: p.analysis ? p.analysis.recommendedBrimWidth : o.brimWidth,
+          };
+        })
+      );
+
+      setBedCount(Math.max(1, data.bedCount));
+      setActiveBedIndex(0);
+      setViewMode('model');
+      const unplaced = data.placements.filter((p) => !p.fits).length;
+      if (allowMultiBed) {
+        setStatusMsg(
+          `Auto Pecah selesai: ${objects.length} objek ditidurkan & dibagi ke ${data.bedCount} bed.` +
+            (unplaced ? ` (${unplaced} objek melebihi ukuran bed tunggal)` : '')
+        );
+      } else {
+        setStatusMsg(
+          `Auto Placement selesai: ${objects.length} objek otomatis ditidurkan & disusun rapi.` +
+            (unplaced ? ` (${unplaced} objek tidak muat di 1 bed — klik Auto Pecah Bed)` : '')
+        );
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setArranging(false);
+    }
+  };
+
+  const duplicateObject = (obj) => {
+    if (!obj) return;
+    const copy = {
+      ...obj,
+      id: `${obj.modelId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      posX: +(obj.posX + 25).toFixed(1),
+      posY: +(obj.posY + 15).toFixed(1),
+    };
+    setObjects((prev) => [...prev, copy]);
+    setSelectedObjectId(copy.id);
+  };
+
+  const removeObject = (id) => {
+    setObjects((prev) => prev.filter((o) => o.id !== id));
+    if (selectedObjectId === id) setSelectedObjectId(null);
+  };
+
+  const loadGcodePreview = async (bedResult) => {
+    if (!bedResult?.jobId) return;
+    setLoadingPreview(true);
+    setError('');
+    try {
+      const res = await fetch(apiUrl(bedResult.previewUrl || `/api/gcode/${bedResult.jobId}/preview`));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal memuat preview G-code.');
+      setGcodePreviews((prev) => ({ ...prev, [bedResult.bedIndex]: data }));
+      setActiveBedIndex(bedResult.bedIndex);
+      setGcodeMaxLayer(Math.max(0, data.totalLayers - 1));
+      setViewMode('gcode');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  // Slice either only the active bed OR all populated beds
+  const handleSliceBeds = async (mode = 'active') => {
+    if (!objects.length) return;
+    setSlicing(true);
+    setError('');
+    setStatusMsg('');
+    try {
+      const targetBedIndices =
+        mode === 'all'
+          ? Array.from(new Set(objects.map((o) => o.bedIndex))).sort((a, b) => a - b)
+          : [activeBedIndex];
+
+      const bedsPayload = targetBedIndices
+        .map((bIdx) => ({
+          bedIndex: bIdx,
+          customName: outputBaseName,
+          objects: objects
+            .filter((o) => o.bedIndex === bIdx)
+            .map((o) => ({
+              modelId: o.modelId,
+              transform: o.transform,
+              posX: o.posX,
+              posY: o.posY,
+              needsBrim: o.needsBrim,
+              brimWidth: o.brimWidth,
+              needsSupport: o.needsSupport,
+            })),
+        }))
+        .filter((b) => b.objects.length > 0);
+
+      if (!bedsPayload.length) {
+        throw new Error(`Bed ${activeBedIndex + 1} kosong. Tambahkan STL atau pilih bed lain.`);
+      }
+
+      const res = await fetch(apiUrl('/api/slice-beds'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          beds: bedsPayload,
           settings,
+          outputBaseName,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Slicing gagal.');
-      setSliceResult({
-        ...data,
-        downloadUrl: apiUrl(data.downloadUrl),
+
+      const formatted = (data.beds || []).map((b) => ({
+        ...b,
+        downloadUrl: apiUrl(b.downloadUrl),
+        previewUrl: b.previewUrl,
         printerId: settings.printerId,
         filamentId: settings.filamentId,
+      }));
+
+      setBedResults((prev) => {
+        const merged = new Map(prev.map((item) => [item.bedIndex, item]));
+        formatted.forEach((item) => merged.set(item.bedIndex, item));
+        return Array.from(merged.values()).sort((a, b) => a.bedIndex - b.bedIndex);
       });
+
+      if (formatted[0]) {
+        setActiveLabJob(formatted[0]);
+        setStatusMsg(
+          `Berhasil slice ${formatted.length} bed! Klik "Preview" untuk melihat toolpath 3D atau langsung Download .gcode.`
+        );
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -152,9 +450,15 @@ export default function App() {
     }
   };
 
-  const setUniformScalePct = (pct) => {
-    const s = Math.max(0.05, Number(pct) / 100);
-    setTransform((prev) => ({ ...prev, scaleX: s, scaleY: s, scaleZ: s }));
+  const populatedBedCount = useMemo(
+    () => new Set(objects.map((o) => o.bedIndex)).size,
+    [objects]
+  );
+
+  const setSelectedTransform = (patch) => {
+    if (!selectedObject) return;
+    const nextTransform = { ...selectedObject.transform, ...patch };
+    updateObject(selectedObject.id, { transform: nextTransform, layFlat: false });
   };
 
   return (
@@ -165,7 +469,8 @@ export default function App() {
           <div className="brand-mark">
             <Box size={17} />
           </div>
-          <span>Creality Web Slicer</span>
+          <span>3D Web Slicer</span>
+          <span className="watermark-tag">LION KING 67</span>
         </div>
 
         <nav className="nav-tabs">
@@ -174,7 +479,7 @@ export default function App() {
             className={`nav-tab ${tab === 'slicer' ? 'active' : ''}`}
             onClick={() => setTab('slicer')}
           >
-            <Box size={14} /> STL ke G-code
+            <Box size={14} /> Multi-Bed STL Slicer
           </button>
           <button
             type="button"
@@ -193,17 +498,17 @@ export default function App() {
 
       {!config ? (
         <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: '#8b95a7' }}>
-          Memuat konfigurasi slicer...
+          Memuat konfigurasi LION KING 67 Slicer...
         </div>
       ) : tab === 'lab' ? (
         <GcodeTools
           config={config}
-          activeJob={sliceResult}
-          onJobUpdated={(updated) => setSliceResult(updated)}
+          activeJob={activeLabJob || bedResults[0]}
+          onJobUpdated={(updated) => setActiveLabJob(updated)}
         />
       ) : (
         <main className="studio-layout">
-          {/* Left: 3D Build Plate Viewport */}
+          {/* Left: Multi-Bed 3D Viewport */}
           <section
             className="viewport-pane"
             onDragOver={(e) => {
@@ -214,77 +519,209 @@ export default function App() {
             onDrop={(e) => {
               e.preventDefault();
               setDragging(false);
-              const f = e.dataTransfer.files?.[0];
-              if (f) uploadStlFile(f);
+              if (e.dataTransfer.files?.length) uploadStlFiles(e.dataTransfer.files);
             }}
           >
             <input
               ref={fileInputRef}
               type="file"
               accept=".stl"
+              multiple
               style={{ display: 'none' }}
-              onChange={(e) => uploadStlFile(e.target.files?.[0])}
+              onChange={(e) => {
+                uploadStlFiles(e.target.files);
+                e.target.value = '';
+              }}
             />
 
-            <div className="viewport-overlay-top">
-              <div className="overlay-pill">
+            {/* Bed Selector & Mode Bar */}
+            <div className="bed-bar">
+              <div className="bed-tabs">
+                {Array.from({ length: bedCount }, (_, idx) => {
+                  const count = objects.filter((o) => o.bedIndex === idx).length;
+                  const sliced = bedResults.some((b) => b.bedIndex === idx);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`bed-tab ${activeBedIndex === idx ? 'active' : ''}`}
+                      onClick={() => {
+                        setActiveBedIndex(idx);
+                        const resForBed = bedResults.find((b) => b.bedIndex === idx);
+                        if (viewMode === 'gcode' && resForBed && !gcodePreviews[idx]) {
+                          loadGcodePreview(resForBed);
+                        }
+                      }}
+                    >
+                      <span>Bed {idx + 1}</span>
+                      <span className="bed-tab-count">{count}</span>
+                      {sliced && <span style={{ color: '#10b981' }}>●</span>}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
-                  className="btn btn-sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
+                  className="bed-tab"
+                  onClick={() => {
+                    setBedCount((c) => c + 1);
+                    setActiveBedIndex(bedCount);
+                  }}
+                  title="Tambah bed baru"
                 >
-                  <Upload size={13} /> {model ? 'Ganti STL' : 'Upload STL'}
+                  <Plus size={12} /> Bed
                 </button>
-                {model && (
-                  <span style={{ color: '#e6eaf2', fontWeight: 500 }}>
-                    {model.filename}{' '}
-                    <span className="note-text mono">
-                      ({model.bounds.triangles.toLocaleString('id-ID')} tris)
-                    </span>
-                  </span>
-                )}
               </div>
 
-              {computedSize && (
-                <div
-                  className="overlay-pill mono"
-                  style={
-                    computedSize.outOfBounds
-                      ? { borderColor: '#ef4444', color: '#fca5a5' }
-                      : undefined
-                  }
+              <div className="bed-tabs">
+                <button
+                  type="button"
+                  className={`bed-tab ${viewMode === 'model' ? 'active' : ''}`}
+                  onClick={() => setViewMode('model')}
                 >
-                  {computedSize.outOfBounds && <AlertTriangle size={14} />}
-                  {computedSize.sizeX} × {computedSize.sizeY} × {computedSize.sizeZ} mm
-                </div>
-              )}
+                  <Box size={12} /> Model 3D
+                </button>
+                <button
+                  type="button"
+                  className={`bed-tab ${viewMode === 'gcode' ? 'active' : ''}`}
+                  disabled={!bedResults.length || loadingPreview}
+                  onClick={() => {
+                    const target =
+                      bedResults.find((b) => b.bedIndex === activeBedIndex) || bedResults[0];
+                    if (target) loadGcodePreview(target);
+                  }}
+                >
+                  {loadingPreview ? <Loader2 size={12} className="spin" /> : <Eye size={12} />}
+                  Preview G-code
+                </button>
+              </div>
             </div>
 
             <div className="viewport-canvas-wrap">
+              <div className="viewport-overlay-top">
+                <div className="overlay-pill" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading}
+                  >
+                    <Upload size={13} /> {objects.length ? '+ Tambah STL' : 'Upload STL (Bisa Banyak)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!objects.length || arranging}
+                    onClick={() => runAutoArrange({ allowMultiBed: false })}
+                    title="Susun otomatis + otomatis tidurkan semua objek di bed"
+                  >
+                    <LayoutGrid size={13} /> Auto Placement
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!objects.length || arranging}
+                    onClick={() => runAutoArrange({ allowMultiBed: true })}
+                    title="Auto tidurkan & pecah objek besar/banyak ke beberapa bed & G-code"
+                  >
+                    <SplitSquareHorizontal size={13} /> Auto Pecah Bed
+                  </button>
+                </div>
+
+                {bedStats && viewMode === 'model' && (
+                  <div
+                    className="overlay-pill mono"
+                    style={
+                      bedStats.outOfBounds
+                        ? { borderColor: '#ef4444', color: '#fca5a5' }
+                        : undefined
+                    }
+                  >
+                    {bedStats.outOfBounds && <AlertTriangle size={14} />}
+                    Bed {activeBedIndex + 1}: {bedStats.sizeX} × {bedStats.sizeY} × {bedStats.sizeZ} mm
+                  </div>
+                )}
+
+                {viewMode === 'gcode' && activeGcodePreview && (
+                  <div className="overlay-pill mono">
+                    <Layers size={14} style={{ color: '#10b981' }} />
+                    G-code Bed {activeBedIndex + 1} · {activeGcodePreview.totalLayers} layers
+                    {activeGcodePreview.hasNonPlanar && (
+                      <span className="badge-mini info">Non-Planar</span>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <Viewport3D
-                previewUrl={model?.previewUrl}
+                objects={activeBedObjects}
+                selectedObjectId={selectedObject?.id}
+                onSelectObject={setSelectedObjectId}
                 printer={selectedPrinter}
-                transform={transform}
-                onComputedSize={setComputedSize}
+                amsEnabled={settings.amsEnabled}
+                amsSlots={settings.amsSlots}
+                colorBands={settings.colorBands}
+                viewMode={viewMode}
+                gcodePreview={activeGcodePreview}
+                gcodeMaxLayer={gcodeMaxLayer}
+                showTravel={showTravel}
+                onBedStats={setBedStats}
               />
 
-              {!model && (
+              {/* G-code Layer Slider Overlay */}
+              {viewMode === 'gcode' && activeGcodePreview && (
+                <div className="gcode-slider-bar">
+                  <span className="mono" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                    Layer {gcodeMaxLayer + 1} / {activeGcodePreview.totalLayers}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, activeGcodePreview.totalLayers - 1)}
+                    value={gcodeMaxLayer}
+                    onChange={(e) => setGcodeMaxLayer(Number(e.target.value))}
+                  />
+                  <label className="toggle-row" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>
+                    <input
+                      type="checkbox"
+                      checked={showTravel}
+                      onChange={(e) => setShowTravel(e.target.checked)}
+                    />
+                    Travel
+                  </label>
+                </div>
+              )}
+
+              {!objects.length && (
                 <div className="dropzone-empty">
                   <div
                     className={`dropzone-card ${dragging ? 'dragging' : ''}`}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Upload size={32} style={{ color: '#10b981', margin: '0 auto' }} />
-                    <h2>{uploading ? 'Mengunggah STL...' : 'Drop file .STL di sini'}</h2>
-                    <p>atau klik untuk memilih model 3D. Otomatis diletakkan rata di Z = 0.</p>
+                    <h2>{uploading ? 'Mengunggah STL...' : 'Drop 1 atau banyak file .STL di sini'}</h2>
+                    <p>
+                      Mendukung Multi-Bed, Auto Placement (Auto Tidurkan), Auto Brim/Support, AMS Multi-Warna & Non-Planar.
+                    </p>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Transform Toolbar */}
+            {/* Transform Toolbar for Selected Object */}
             <div className="transform-bar">
+              <button
+                type="button"
+                className={`btn btn-sm ${selectedObject?.layFlat ? 'btn-primary' : ''}`}
+                disabled={!selectedObject}
+                onClick={() => toggleLayFlat(selectedObject)}
+                title="Pilih apakah objek mau ditidurkan rata di bed atau berdiri asli"
+              >
+                <ArrowDownToLine size={13} />
+                {selectedObject?.layFlat ? 'Ditidurkan (ON)' : 'Tidurkan Objek'}
+              </button>
+
               <div className="transform-group">
                 <label>Skala (%)</label>
                 <input
@@ -292,65 +729,99 @@ export default function App() {
                   min="10"
                   max="500"
                   step="5"
-                  style={{ width: 72 }}
-                  value={Math.round(transform.scaleX * 100)}
-                  onChange={(e) => setUniformScalePct(e.target.value)}
-                  disabled={!model}
+                  style={{ width: 66 }}
+                  value={Math.round((selectedObject?.transform?.scaleX || 1) * 100)}
+                  onChange={(e) => {
+                    const s = Math.max(0.05, Number(e.target.value) / 100);
+                    setSelectedTransform({ scaleX: s, scaleY: s, scaleZ: s });
+                  }}
+                  disabled={!selectedObject}
                 />
               </div>
 
               <div className="transform-group">
-                <label>Rotasi X/Y/Z (°)</label>
+                <label>Rot X/Y/Z (°)</label>
                 <input
                   type="number"
                   step="15"
-                  style={{ width: 62 }}
-                  value={transform.rotateX}
-                  onChange={(e) => setTransform({ ...transform, rotateX: Number(e.target.value) })}
-                  disabled={!model}
-                  title="Rotate X"
+                  style={{ width: 56 }}
+                  value={selectedObject?.transform?.rotateX || 0}
+                  onChange={(e) => setSelectedTransform({ rotateX: Number(e.target.value) })}
+                  disabled={!selectedObject}
                 />
                 <input
                   type="number"
                   step="15"
-                  style={{ width: 62 }}
-                  value={transform.rotateY}
-                  onChange={(e) => setTransform({ ...transform, rotateY: Number(e.target.value) })}
-                  disabled={!model}
-                  title="Rotate Y"
+                  style={{ width: 56 }}
+                  value={selectedObject?.transform?.rotateY || 0}
+                  onChange={(e) => setSelectedTransform({ rotateY: Number(e.target.value) })}
+                  disabled={!selectedObject}
                 />
                 <input
                   type="number"
                   step="15"
-                  style={{ width: 62 }}
-                  value={transform.rotateZ}
-                  onChange={(e) => setTransform({ ...transform, rotateZ: Number(e.target.value) })}
-                  disabled={!model}
-                  title="Rotate Z"
+                  style={{ width: 56 }}
+                  value={selectedObject?.transform?.rotateZ || 0}
+                  onChange={(e) => setSelectedTransform({ rotateZ: Number(e.target.value) })}
+                  disabled={!selectedObject}
+                />
+              </div>
+
+              <div className="transform-group">
+                <label>Pos X/Y</label>
+                <input
+                  type="number"
+                  step="5"
+                  style={{ width: 56 }}
+                  value={selectedObject?.posX || 0}
+                  onChange={(e) =>
+                    selectedObject && updateObject(selectedObject.id, { posX: Number(e.target.value) })
+                  }
+                  disabled={!selectedObject}
+                />
+                <input
+                  type="number"
+                  step="5"
+                  style={{ width: 56 }}
+                  value={selectedObject?.posY || 0}
+                  onChange={(e) =>
+                    selectedObject && updateObject(selectedObject.id, { posY: Number(e.target.value) })
+                  }
+                  disabled={!selectedObject}
                 />
               </div>
 
               <button
                 type="button"
-                className={`btn btn-sm ${transform.mirrorX ? 'btn-primary' : ''}`}
-                disabled={!model}
-                onClick={() => setTransform({ ...transform, mirrorX: !transform.mirrorX })}
+                className={`btn btn-sm ${selectedObject?.transform?.mirrorX ? 'btn-primary' : ''}`}
+                disabled={!selectedObject}
+                onClick={() =>
+                  setSelectedTransform({ mirrorX: !selectedObject?.transform?.mirrorX })
+                }
               >
-                <FlipHorizontal2 size={13} /> Mirror X
+                <FlipHorizontal2 size={13} /> Mirror
               </button>
 
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={!model}
-                onClick={() => setTransform(DEFAULT_TRANSFORM)}
+                disabled={!selectedObject}
+                onClick={() =>
+                  selectedObject &&
+                  updateObject(selectedObject.id, {
+                    transform: { ...DEFAULT_TRANSFORM },
+                    layFlat: false,
+                    posX: 0,
+                    posY: 0,
+                  })
+                }
               >
                 <RotateCcw size={13} /> Reset
               </button>
             </div>
           </section>
 
-          {/* Right: /slice Controls & Report */}
+          {/* Right Sidebar: Objects, Report, Settings & Slice Actions */}
           <aside className="sidebar">
             <div className="sidebar-scroll">
               {error && (
@@ -360,8 +831,117 @@ export default function App() {
                 </div>
               )}
 
-              {sliceResult && (
-                <ReportPanel result={sliceResult} onOpenLab={() => setTab('lab')} />
+              {statusMsg && <div className="alert alert-ok">{statusMsg}</div>}
+
+              {bedResults.length > 0 && (
+                <ReportPanel
+                  bedResults={bedResults}
+                  activeBedIndex={activeBedIndex}
+                  onSelectBedResult={(b) => {
+                    setActiveBedIndex(b.bedIndex);
+                    setActiveLabJob(b);
+                    if (viewMode === 'gcode') loadGcodePreview(b);
+                  }}
+                  onPreviewGcode={loadGcodePreview}
+                  onOpenLab={() => setTab('lab')}
+                />
+              )}
+
+              {/* Objects on Bed + Auto Brim & Support Status */}
+              {objects.length > 0 && (
+                <div className="section-card">
+                  <div className="section-title">
+                    <span>Objek di Bed {activeBedIndex + 1} ({activeBedObjects.length}/{objects.length} total)</span>
+                  </div>
+                  <div className="obj-list">
+                    {activeBedObjects.map((obj) => (
+                      <div
+                        key={obj.id}
+                        className={`obj-row ${selectedObject?.id === obj.id ? 'active' : ''}`}
+                        onClick={() => setSelectedObjectId(obj.id)}
+                      >
+                        <div className="obj-row-head">
+                          <span style={{ fontWeight: 500, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {obj.filename}
+                          </span>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <select
+                              value={obj.bedIndex}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const targetBed = Number(e.target.value);
+                                updateObject(obj.id, { bedIndex: targetBed });
+                              }}
+                              style={{ width: 66, padding: '2px 4px', fontSize: 11 }}
+                              title="Pindah ke Bed lain"
+                            >
+                              {Array.from({ length: bedCount }, (_, i) => (
+                                <option key={i} value={i}>
+                                  Bed {i + 1}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '3px 5px' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                duplicateObject(obj);
+                              }}
+                              title="Duplikat objek"
+                            >
+                              <Copy size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '3px 5px' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeObject(obj.id);
+                              }}
+                              title="Hapus objek"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="obj-badges">
+                          {obj.layFlat && <span className="badge-mini ok">Tidur</span>}
+                          <button
+                            type="button"
+                            className={`badge-mini ${obj.needsBrim ? 'warn' : ''}`}
+                            style={{ cursor: 'pointer', background: 'transparent' }}
+                            title={obj.analysis?.brimReason || 'Klik untuk toggle Brim objek ini'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateObject(obj.id, {
+                                needsBrim: !obj.needsBrim,
+                                brimWidth: !obj.needsBrim ? 5 : 0,
+                              });
+                            }}
+                          >
+                            {obj.needsBrim ? `Auto Brim ${obj.brimWidth || 5}mm` : 'No Brim'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`badge-mini ${obj.needsSupport ? 'info' : ''}`}
+                            style={{ cursor: 'pointer', background: 'transparent' }}
+                            title={obj.analysis?.supportReason || 'Klik untuk toggle Support objek ini'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateObject(obj.id, { needsSupport: !obj.needsSupport });
+                            }}
+                          >
+                            {obj.needsSupport ? 'Auto Support' : 'No Support'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
 
               <SlicePanel
@@ -370,26 +950,40 @@ export default function App() {
                 onChange={setSettings}
                 onSelectFilament={handleSelectFilament}
                 onSelectPreset={handleSelectPreset}
+                outputBaseName={outputBaseName}
+                onOutputBaseNameChange={setOutputBaseName}
+                hasEmbeddedColors={hasEmbeddedColors}
               />
             </div>
 
-            <div className="sidebar-footer">
+            <div className="sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-full"
-                disabled={!model || slicing || computedSize?.outOfBounds || !config.slicerAvailable}
-                onClick={handleSlice}
+                disabled={!activeBedObjects.length || slicing || !config.slicerAvailable}
+                onClick={() => handleSliceBeds('active')}
               >
                 {slicing ? (
                   <>
-                    <Loader2 size={16} className="spin" /> Sedang Slicing di OrcaSlicer...
+                    <Loader2 size={16} className="spin" /> Sedang Slicing...
                   </>
                 ) : (
                   <>
-                    <Play size={16} /> Slice ke Creality G-code
+                    <Play size={16} /> Slice Bed {activeBedIndex + 1} ke G-code
                   </>
                 )}
               </button>
+
+              {populatedBedCount > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-full"
+                  disabled={slicing || !config.slicerAvailable}
+                  onClick={() => handleSliceBeds('all')}
+                >
+                  <SplitSquareHorizontal size={15} /> Slice Semua Bed ({populatedBedCount} File G-code)
+                </button>
+              )}
             </div>
           </aside>
         </main>

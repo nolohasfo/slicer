@@ -1,15 +1,61 @@
-import React from 'react';
-import { CheckCircle2, XCircle, Download, Wrench } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { CheckCircle2, XCircle, Download, Wrench, Eye } from 'lucide-react';
 
-export default function ReportPanel({ result, onOpenLab }) {
-  if (!result) return null;
-  const { analysis, downloadUrl, downloadName } = result;
+export default function ReportPanel({
+  result,
+  bedResults = [],
+  activeBedIndex = 0,
+  onSelectBedResult,
+  onOpenLab,
+  onPreviewGcode,
+}) {
+  const activeResult =
+    bedResults.find((b) => b.bedIndex === activeBedIndex) || bedResults[0] || result;
+  const [customName, setCustomName] = useState(activeResult?.downloadName || '');
+
+  useEffect(() => {
+    setCustomName(activeResult?.downloadName || '');
+  }, [activeResult?.jobId, activeResult?.downloadName]);
+
+  if (!activeResult) return null;
+  const { analysis, downloadUrl, effectiveSettings } = activeResult;
+
+  const cleanName = (customName || activeResult.downloadName || 'model.gcode').trim();
+  const finalDownloadHref = `${downloadUrl}${downloadUrl.includes('?') ? '&' : '?'}name=${encodeURIComponent(cleanName)}`;
 
   return (
     <div className="section-card" style={{ borderColor: 'rgba(16, 185, 129, 0.45)' }}>
       <div className="section-title">
-        <span style={{ color: '#10b981' }}>Hasil Slice & Pre-Print Report</span>
+        <span style={{ color: '#10b981' }}>
+          Hasil Slice {bedResults.length > 1 ? `(Bed ${activeResult.bedIndex + 1}/${bedResults.length})` : ''}
+        </span>
         <span className="mono" style={{ fontSize: 11 }}>{analysis.filament}</span>
+      </div>
+
+      {/* Multi-bed switcher inside report */}
+      {bedResults.length > 1 && onSelectBedResult && (
+        <div className="bed-tabs">
+          {bedResults.map((b) => (
+            <button
+              key={b.jobId}
+              type="button"
+              className={`bed-tab ${b.bedIndex === activeResult.bedIndex ? 'active' : ''}`}
+              onClick={() => onSelectBedResult(b)}
+            >
+              Bed {b.bedIndex + 1} ({b.analysis.filamentWeightG}g)
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Editable download filename */}
+      <div className="field">
+        <label>Edit Nama File Download</label>
+        <input
+          type="text"
+          value={customName}
+          onChange={(e) => setCustomName(e.target.value)}
+        />
       </div>
 
       <div className="stat-grid">
@@ -38,11 +84,25 @@ export default function ReportPanel({ result, onOpenLab }) {
         </div>
         <div className="stat-box">
           <div className="stat-label">Suhu Aktif</div>
-          <div className="stat-value">
-            {analysis.nozzleTemps.join('/')}°C
-          </div>
+          <div className="stat-value">{analysis.nozzleTemps.join('/')}°C</div>
           <div className="note-text mono">Bed {analysis.bedTemps.join('/')}°C</div>
         </div>
+      </div>
+
+      {/* Feature badges */}
+      <div className="obj-badges">
+        {effectiveSettings?.enableSupport && <span className="badge-mini info">Easy-Remove Support</span>}
+        {effectiveSettings?.brimWidth > 0 && (
+          <span className="badge-mini warn">Brim {effectiveSettings.brimWidth} mm</span>
+        )}
+        {effectiveSettings?.amsResult?.toolChanges > 0 && (
+          <span className="badge-mini ok">AMS {effectiveSettings.amsResult.toolChanges + 1} Warna</span>
+        )}
+        {effectiveSettings?.nonPlanarResult?.modifiedMoves > 0 && (
+          <span className="badge-mini info">
+            Non-Planar ({effectiveSettings.nonPlanarResult.modifiedMoves} moves)
+          </span>
+        )}
       </div>
 
       <div className="check-list">
@@ -70,7 +130,7 @@ export default function ReportPanel({ result, onOpenLab }) {
           ) : (
             <XCircle size={15} className="check-fail" />
           )}
-          <span>Perintah suhu Nozzle (M104/M109) & Bed (M140/M190) valid</span>
+          <span>Perintah suhu Nozzle & Bed valid</span>
         </div>
         <div className="check-item">
           {analysis.checks.safeEndGcode ? (
@@ -78,14 +138,29 @@ export default function ReportPanel({ result, onOpenLab }) {
           ) : (
             <XCircle size={15} className="check-fail" />
           )}
-          <span>Safe End G-code (Heater & Fan OFF di akhir cetak)</span>
+          <span>Safe End G-code (Heater & Fan OFF)</span>
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-        <a href={downloadUrl} download={downloadName} className="btn btn-primary" style={{ flex: 1 }}>
+      <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+        <a
+          href={finalDownloadHref}
+          download={cleanName.endsWith('.gcode') ? cleanName : `${cleanName}.gcode`}
+          className="btn btn-primary"
+          style={{ flex: 1 }}
+        >
           <Download size={15} /> Download .gcode
         </a>
+        {onPreviewGcode && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onPreviewGcode(activeResult)}
+            title="Preview toolpath G-code 3D di viewport"
+          >
+            <Eye size={15} /> Preview
+          </button>
+        )}
         {onOpenLab && (
           <button type="button" className="btn" onClick={onOpenLab} title="Retemp atau Speedup G-code ini">
             <Wrench size={15} /> Tune

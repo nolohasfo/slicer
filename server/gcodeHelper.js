@@ -415,3 +415,299 @@ export function speedupGcode(inPath, outPath, {
     savedPct,
   };
 }
+
+/**
+ * Inject AMS Multi-Color toolchanges (T0..T3 for Bambu Lab A1/A1 Mini, or M600 for Creality)
+ * based on Z-height color bands painted in the web UI.
+ */
+export function injectAmsColorChanges(filePath, { bands = [], supportsAms = false, slots = [] } = {}) {
+  if (!bands || !bands.length) return { toolChanges: 0 };
+
+  const sortedBands = [...bands].sort((a, b) => Number(a.minZ) - Number(b.minZ));
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+
+  const header = [
+    `; === AMS MULTI-COLOR SYSTEM (LION KING 67) ===`,
+    ...sortedBands.map((b, i) => {
+      const slotInfo = slots.find((s) => s.slot === b.slot);
+      return `; Color Band ${i + 1}: Z >= ${b.minZ}mm -> Slot ${b.slot + 1} (${slotInfo?.name || 'Color'} ${slotInfo?.color || ''})`;
+    }),
+  ];
+
+  const outLines = [...header];
+  let curZ = 0;
+  let activeSlot = sortedBands[0]?.slot ?? 0;
+  let toolChanges = 0;
+  let startedPrinting = false;
+
+  for (const raw of lines) {
+    const stripped = raw.trim();
+    const code = stripped.split(';')[0].trim();
+    const upper = code.toUpperCase();
+
+    if (stripped.startsWith(';LAYER_CHANGE') || stripped.startsWith(';LAYER:')) {
+      startedPrinting = true;
+    }
+
+    if (upper.startsWith('G0 ') || upper.startsWith('G1 ')) {
+      const coords = parseCoords(upper);
+      if ('Z' in coords && coords.Z >= 0) {
+        curZ = coords.Z;
+      }
+    }
+
+    if (startedPrinting && curZ > 0) {
+      // Determine target slot for current Z
+      let targetSlot = sortedBands[0].slot;
+      for (const b of sortedBands) {
+        if (curZ >= Number(b.minZ) - 0.01) {
+          targetSlot = b.slot;
+        }
+      }
+      if (targetSlot !== activeSlot) {
+        const slotInfo = slots.find((s) => s.slot === targetSlot);
+        if (supportsAms) {
+          outLines.push(`; AMS Toolchange at Z=${curZ.toFixed(2)}mm -> Slot ${targetSlot + 1} (${slotInfo?.color || ''})`);
+          outLines.push(`T${targetSlot} ; Bambu AMS Slot ${targetSlot + 1}`);
+        } else {
+          outLines.push(`; Filament Color Change at Z=${curZ.toFixed(2)}mm -> Slot ${targetSlot + 1} (${slotInfo?.color || ''})`);
+          outLines.push(`;TOOL:${targetSlot}`);
+          outLines.push(`M600 ; Pause & Change Filament to Slot ${targetSlot + 1}`);
+        }
+        activeSlot = targetSlot;
+        toolChanges++;
+      }
+    }
+
+    outLines.push(raw);
+  }
+
+  fs.writeFileSync(filePath, outLines.join('\n'), 'utf8');
+  return { toolChanges };
+}
+
+/**
+ * Non-Planar System post-processor:
+ * Applies smooth, nozzle-clearance-safe 3D non-planar Z contouring on upper/top surface layers
+ * to reduce stair-stepping while keeping slope strictly within maxAngleDeg.
+ */
+export function applyNonPlanarGcode(filePath, { amplitude = 0.4, maxAngleDeg = 12, startPct = 70 } = {}) {
+  const amp = Math.max(0.1, Math.min(1.5, Number(amplitude) || 0.4));
+  const maxSlope = Math.tan((Math.max(3, Math.min(25, Number(maxAngleDeg) || 12)) * Math.PI) / 180);
+  const startFrac = Math.max(0.2, Math.min(0.95, (Number(startPct) || 70) / 100));
+
+  const stats = analyzeGcode(filePath);
+  const maxZ = stats.bounds?.maxZ || 0;
+  if (maxZ < 1.0) return { modifiedMoves: 0, maxZ };
+
+  const minNonPlanarZ = maxZ * startFrac;
+  const cx = stats.bounds ? (stats.bounds.minX + stats.bounds.maxX) / 2 : 110;
+  const cy = stats.bounds ? (stats.bounds.minY + stats.bounds.maxY) / 2 : 110;
+  const radius = Math.max(
+    10,
+    stats.bounds ? Math.hypot(stats.bounds.width, stats.bounds.depth) / 2 : 50
+  );
+
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  const outLines = [
+    `; === NON-PLANAR SYSTEM ACTIVE (LION KING 67) ===`,
+    `; Non-Planar Amplitude: ${amp} mm | Max Slope: ${maxAngleDeg} deg | Active Z >= ${minNonPlanarZ.toFixed(2)} mm`,
+  ];
+
+  let absXyz = true;
+  let absE = true;
+  let curX = 0, curY = 0, curZ = 0, curE = 0;
+  let lastModZ = 0;
+  let modifiedMoves = 0;
+
+  const computeNonPlanarZ = (x, y, baseZ) => {
+    const progress = Math.min(1, Math.max(0, (baseZ - minNonPlanarZ) / Math.max(0.5, maxZ - minNonPlanarZ)));
+    const distNorm = Math.min(1, Math.hypot(x - cx, y - cy) / radius);
+    // Smooth cosine dome contour (peaks gently at center, blends cleanly at edges)
+    const wave = Math.cos(distNorm * Math.PI * 0.5);
+    return baseZ + amp * progress * wave;
+  };
+
+  for (const raw of lines) {
+    const stripped = raw.trim();
+    const code = stripped.split(';')[0].trim();
+    const upper = code.toUpperCase();
+
+    if (upper.startsWith('G90')) absXyz = true;
+    else if (upper.startsWith('G91')) absXyz = false;
+    else if (upper.startsWith('M82')) absE = true;
+    else if (upper.startsWith('M83')) absE = false;
+    else if (upper.startsWith('G92')) {
+      const c = parseCoords(upper);
+      if ('E' in c && absE) curE = c.E;
+    }
+
+    if (absXyz && (upper.startsWith('G0 ') || upper.startsWith('G1 '))) {
+      const coords = parseCoords(upper);
+      const nx = 'X' in coords ? coords.X : curX;
+      const ny = 'Y' in coords ? coords.Y : curY;
+      const nz = 'Z' in coords ? coords.Z : curZ;
+      const isExtruding = 'E' in coords && (absE ? coords.E > curE : coords.E > 0);
+      if ('E' in coords && absE) curE = coords.E;
+
+      if (nz >= minNonPlanarZ && isExtruding && ('X' in coords || 'Y' in coords)) {
+        const dxy = Math.hypot(nx - curX, ny - curY);
+        let targetZ = computeNonPlanarZ(nx, ny, nz);
+        // Clamp Z slope for nozzle clearance safety
+        if (dxy > 0.05 && lastModZ > 0) {
+          const maxDz = dxy * maxSlope;
+          targetZ = Math.max(lastModZ - maxDz, Math.min(lastModZ + maxDz, targetZ));
+        }
+        targetZ = Math.max(0.2, targetZ);
+        lastModZ = targetZ;
+
+        const semiIdx = raw.indexOf(';');
+        const codePart = semiIdx >= 0 ? raw.slice(0, semiIdx).trimEnd() : raw.trimEnd();
+        const commentPart = semiIdx >= 0 ? ' ' + raw.slice(semiIdx) : '';
+        const zStr = `Z${targetZ.toFixed(3)}`;
+        const updatedCode = /\bZ-?(?:\d+(?:\.\d*)?|\.\d+)/i.test(codePart)
+          ? codePart.replace(/\bZ-?(?:\d+(?:\.\d*)?|\.\d+)/i, zStr)
+          : `${codePart} ${zStr}`;
+        outLines.push(`${updatedCode}${commentPart}`);
+        modifiedMoves++;
+        curX = nx; curY = ny; curZ = nz;
+        continue;
+      }
+
+      curX = nx; curY = ny; curZ = nz;
+      if ('Z' in coords) lastModZ = nz;
+    }
+
+    outLines.push(raw);
+  }
+
+  fs.writeFileSync(filePath, outLines.join('\n'), 'utf8');
+  return { modifiedMoves, minNonPlanarZ: +minNonPlanarZ.toFixed(2), maxZ, amplitude: amp, maxAngleDeg };
+}
+
+/**
+ * Parse G-code into compact per-layer 3D line segments for interactive WebGL G-code preview.
+ * Each segment: [x1, y1, z1, x2, y2, z2, type, tool]
+ *   type: 0 = extrude, 1 = travel, 2 = support
+ *   tool: 0..3 (AMS slot)
+ */
+export function extractGcodePreview(filePath, { maxSegments = 45000 } = {}) {
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+
+  let absXyz = true;
+  let absE = true;
+  let curX = 0, curY = 0, curZ = 0, curE = 0;
+  let curTool = 0;
+  let isSupport = false;
+  let hasNonPlanar = false;
+  const toolsUsed = new Set([0]);
+
+  const layers = [];
+  let currentLayer = { index: 0, z: 0, segments: [] };
+  let totalSegs = 0;
+
+  for (const raw of lines) {
+    const stripped = raw.trim();
+    if (!stripped) continue;
+
+    if (stripped.startsWith(';TYPE:')) {
+      isSupport = stripped.toLowerCase().includes('support');
+    } else if (stripped.startsWith(';TOOL:')) {
+      const t = parseInt(stripped.split(':')[1], 10);
+      if (!Number.isNaN(t)) {
+        curTool = Math.max(0, Math.min(3, t));
+        toolsUsed.add(curTool);
+      }
+    } else if (stripped.includes('NON-PLANAR SYSTEM ACTIVE')) {
+      hasNonPlanar = true;
+    } else if (stripped.startsWith(';LAYER:') || stripped.startsWith(';LAYER_CHANGE')) {
+      if (currentLayer.segments.length > 0) {
+        layers.push(currentLayer);
+      }
+      currentLayer = { index: layers.length, z: curZ, segments: [] };
+    }
+
+    const code = stripped.split(';')[0].trim();
+    if (!code) continue;
+    const upper = code.toUpperCase();
+
+    if (/^T[0-3]\b/.test(upper)) {
+      curTool = parseInt(upper[1], 10);
+      toolsUsed.add(curTool);
+      continue;
+    }
+
+    if (upper.startsWith('G90')) absXyz = true;
+    else if (upper.startsWith('G91')) absXyz = false;
+    else if (upper.startsWith('M82')) absE = true;
+    else if (upper.startsWith('M83')) absE = false;
+    else if (upper.startsWith('G92')) {
+      const c = parseCoords(upper);
+      if ('X' in c) curX = c.X;
+      if ('Y' in c) curY = c.Y;
+      if ('Z' in c) curZ = c.Z;
+      if ('E' in c && absE) curE = c.E;
+    } else if (upper.startsWith('G0 ') || upper.startsWith('G1 ')) {
+      const c = parseCoords(upper);
+      let nx = 'X' in c ? c.X : (absXyz ? curX : 0);
+      let ny = 'Y' in c ? c.Y : (absXyz ? curY : 0);
+      let nz = 'Z' in c ? c.Z : (absXyz ? curZ : 0);
+      if (!absXyz) {
+        nx += curX; ny += curY; nz += curZ;
+      }
+
+      let isExtruding = false;
+      if ('E' in c) {
+        if (absE) {
+          if (c.E > curE) isExtruding = true;
+          curE = c.E;
+        } else if (c.E > 0) {
+          isExtruding = true;
+        }
+      }
+
+      const dist = Math.hypot(nx - curX, ny - curY, nz - curZ);
+      if (dist > 0.05 && (nx !== curX || ny !== curY)) {
+        if (Math.abs(nz - curZ) > 0.005 && isExtruding) hasNonPlanar = true;
+        const type = isExtruding ? (isSupport ? 2 : 0) : 1;
+        // Skip travel moves if we already have lots of segments
+        if (type !== 1 || totalSegs < maxSegments * 0.5) {
+          currentLayer.segments.push([
+            +curX.toFixed(2),
+            +curY.toFixed(2),
+            +curZ.toFixed(2),
+            +nx.toFixed(2),
+            +ny.toFixed(2),
+            +nz.toFixed(2),
+            type,
+            curTool,
+          ]);
+          totalSegs++;
+        }
+        if (currentLayer.z === 0 && nz > 0) currentLayer.z = +nz.toFixed(2);
+      }
+
+      curX = nx; curY = ny; curZ = nz;
+    }
+  }
+
+  if (currentLayer.segments.length > 0) {
+    layers.push(currentLayer);
+  }
+
+  // Downsample proportionally per layer if totalSegs exceeds maxSegments
+  if (totalSegs > maxSegments) {
+    const stride = Math.ceil(totalSegs / maxSegments);
+    for (const layer of layers) {
+      layer.segments = layer.segments.filter((seg, idx) => seg[6] !== 1 && idx % stride === 0);
+    }
+  }
+
+  return {
+    totalLayers: layers.length,
+    maxZ: +curZ.toFixed(2),
+    hasNonPlanar,
+    toolsUsed: Array.from(toolsUsed).sort(),
+    layers,
+  };
+}

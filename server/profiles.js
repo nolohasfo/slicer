@@ -1,59 +1,22 @@
-// Creality Printer Profiles, Filament Presets, and /slice Optimization Presets
+// Printer Profiles (Strictly 4 Printers), Filament Presets, AMS Defaults & /slice Optimization Presets
+// Watermark: LION KING 67
 
-export const CREALITY_PRINTERS = {
-  ender3_v3_se: {
-    id: 'ender3_v3_se',
-    name: 'Creality Ender-3 V3 SE',
-    bedX: 220,
-    bedY: 220,
-    bedZ: 250,
-    extruder: 'Direct Drive (Sprite)',
-    firmware: 'Marlin',
-    gcodeFlavor: 'marlin2',
-    retractionLength: 0.8,
-    retractionSpeed: 40,
-    speedClass: 'marlin_dd',
-    defaults: {
-      layer1Speed: 30,
-      outerWallSpeed: 70,
-      innerWallSpeed: 120,
-      infillSpeed: 140,
-      travelSpeed: 200,
-      accel: 2000,
-      maxVolumetricFlow: 14,
-    },
-  },
-  ender3_v3_ke: {
-    id: 'ender3_v3_ke',
-    name: 'Creality Ender-3 V3 KE',
-    bedX: 220,
-    bedY: 220,
-    bedZ: 240,
-    extruder: 'Direct Drive (Sprite)',
-    firmware: 'Klipper',
-    gcodeFlavor: 'klipper',
-    retractionLength: 0.8,
-    retractionSpeed: 40,
-    speedClass: 'klipper_fast',
-    defaults: {
-      layer1Speed: 50,
-      outerWallSpeed: 150,
-      innerWallSpeed: 220,
-      infillSpeed: 250,
-      travelSpeed: 350,
-      accel: 5000,
-      maxVolumetricFlow: 20,
-    },
-  },
-  ender3_pro_v2: {
-    id: 'ender3_pro_v2',
-    name: 'Creality Ender-3 / Pro / V2',
+export const WATERMARK = 'LION KING 67';
+
+export const DEFAULT_PRINTER_ID = 'creality_ender3_v2';
+
+export const PRINTERS = {
+  creality_ender3_v2: {
+    id: 'creality_ender3_v2',
+    name: 'Creality Ender-3 V2',
+    brand: 'Creality',
     bedX: 220,
     bedY: 220,
     bedZ: 250,
     extruder: 'Bowden',
     firmware: 'Marlin',
     gcodeFlavor: 'marlin2',
+    supportsAms: false,
     retractionLength: 5.5,
     retractionSpeed: 45,
     speedClass: 'marlin_std',
@@ -67,95 +30,91 @@ export const CREALITY_PRINTERS = {
       maxVolumetricFlow: 11,
     },
   },
-  ender3_s1: {
-    id: 'ender3_s1',
-    name: 'Creality Ender-3 S1 / S1 Pro',
-    bedX: 220,
-    bedY: 220,
-    bedZ: 270,
-    extruder: 'Direct Drive (Sprite)',
+  creality_cr10_s5: {
+    id: 'creality_cr10_s5',
+    name: 'Creality CR-10 S5',
+    brand: 'Creality',
+    bedX: 500,
+    bedY: 500,
+    bedZ: 500,
+    extruder: 'Bowden (Large Format)',
     firmware: 'Marlin',
     gcodeFlavor: 'marlin2',
-    retractionLength: 0.8,
-    retractionSpeed: 40,
-    speedClass: 'marlin_dd',
-    defaults: {
-      layer1Speed: 25,
-      outerWallSpeed: 65,
-      innerWallSpeed: 100,
-      infillSpeed: 120,
-      travelSpeed: 180,
-      accel: 1500,
-      maxVolumetricFlow: 13,
-    },
-  },
-  k1_k1c: {
-    id: 'k1_k1c',
-    name: 'Creality K1 / K1C',
-    bedX: 220,
-    bedY: 220,
-    bedZ: 250,
-    extruder: 'Direct Drive (High Speed)',
-    firmware: 'Klipper',
-    gcodeFlavor: 'klipper',
-    retractionLength: 0.5,
-    retractionSpeed: 40,
-    speedClass: 'klipper_fast',
-    defaults: {
-      layer1Speed: 55,
-      outerWallSpeed: 180,
-      innerWallSpeed: 260,
-      infillSpeed: 300,
-      travelSpeed: 450,
-      accel: 8000,
-      maxVolumetricFlow: 23,
-    },
-  },
-  k1_max: {
-    id: 'k1_max',
-    name: 'Creality K1 Max',
-    bedX: 300,
-    bedY: 300,
-    bedZ: 300,
-    extruder: 'Direct Drive (High Speed)',
-    firmware: 'Klipper',
-    gcodeFlavor: 'klipper',
-    retractionLength: 0.5,
-    retractionSpeed: 40,
-    speedClass: 'klipper_fast',
-    defaults: {
-      layer1Speed: 55,
-      outerWallSpeed: 180,
-      innerWallSpeed: 260,
-      infillSpeed: 300,
-      travelSpeed: 450,
-      accel: 8000,
-      maxVolumetricFlow: 23,
-    },
-  },
-  cr10: {
-    id: 'cr10',
-    name: 'Creality CR-10 / V2 / V3',
-    bedX: 300,
-    bedY: 300,
-    bedZ: 400,
-    extruder: 'Bowden',
-    firmware: 'Marlin',
-    gcodeFlavor: 'marlin2',
-    retractionLength: 5.0,
+    supportsAms: false,
+    retractionLength: 6.0,
     retractionSpeed: 45,
     speedClass: 'marlin_std',
     defaults: {
-      layer1Speed: 22,
-      outerWallSpeed: 50,
-      innerWallSpeed: 75,
-      infillSpeed: 85,
-      travelSpeed: 160,
-      accel: 800,
+      layer1Speed: 20,
+      outerWallSpeed: 45,
+      innerWallSpeed: 65,
+      infillSpeed: 80,
+      travelSpeed: 150,
+      accel: 600,
       maxVolumetricFlow: 11,
     },
   },
+  bambu_a1: {
+    id: 'bambu_a1',
+    name: 'Bambu Lab A1',
+    brand: 'Bambu Lab',
+    bedX: 256,
+    bedY: 256,
+    bedZ: 256,
+    extruder: 'Direct Drive (High Speed)',
+    firmware: 'Bambu / Klipper',
+    gcodeFlavor: 'marlin2',
+    supportsAms: true,
+    amsSlots: 4,
+    retractionLength: 0.8,
+    retractionSpeed: 30,
+    speedClass: 'klipper_fast',
+    defaults: {
+      layer1Speed: 50,
+      outerWallSpeed: 180,
+      innerWallSpeed: 260,
+      infillSpeed: 270,
+      travelSpeed: 500,
+      accel: 8000,
+      maxVolumetricFlow: 22,
+    },
+  },
+  bambu_a1_mini: {
+    id: 'bambu_a1_mini',
+    name: 'Bambu Lab A1 Mini',
+    brand: 'Bambu Lab',
+    bedX: 180,
+    bedY: 180,
+    bedZ: 180,
+    extruder: 'Direct Drive (High Speed)',
+    firmware: 'Bambu / Klipper',
+    gcodeFlavor: 'marlin2',
+    supportsAms: true,
+    amsSlots: 4,
+    retractionLength: 0.8,
+    retractionSpeed: 30,
+    speedClass: 'klipper_fast',
+    defaults: {
+      layer1Speed: 50,
+      outerWallSpeed: 180,
+      innerWallSpeed: 250,
+      infillSpeed: 260,
+      travelSpeed: 480,
+      accel: 8000,
+      maxVolumetricFlow: 22,
+    },
+  },
 };
+
+// Backwards-compatible alias
+export const CREALITY_PRINTERS = PRINTERS;
+
+export const DEFAULT_AMS_SLOTS = [
+  { slot: 0, name: 'Slot 1 (Emerald)', color: '#10b981', filamentId: 'PLA' },
+  { slot: 1, name: 'Slot 2 (Amber)', color: '#f59e0b', filamentId: 'PLA' },
+  { slot: 2, name: 'Slot 3 (Sky Blue)', color: '#38bdf8', filamentId: 'PLA' },
+  { slot: 3, name: 'Slot 4 (Crimson)', color: '#f43f5e', filamentId: 'PLA' },
+];
 
 export const FILAMENTS = {
   PLA: {
@@ -340,9 +299,30 @@ export const OPTIMIZATION_PRESETS = {
 };
 
 export function getStartGcode(printer) {
-  const primeY = Math.min(180, printer.bedY - 25);
+  const primeY = Math.min(160, printer.bedY - 20);
+  if (printer.brand === 'Bambu Lab') {
+    return [
+      `; === ${WATERMARK} — ${printer.name} Start G-code ===`,
+      'G90 ; Absolute positioning',
+      'M82 ; Absolute extrusion',
+      'M140 S[bed_temperature_initial_layer_single] ; Start heating bed',
+      'M104 S[nozzle_temperature_initial_layer] ; Start heating nozzle',
+      'G28 ; Home all axes',
+      'M190 S[bed_temperature_initial_layer_single] ; Wait for bed temp',
+      'M109 S[nozzle_temperature_initial_layer] ; Wait for nozzle temp',
+      'G92 E0',
+      'G1 Z2.0 F3000',
+      'G1 X8.0 Y15 Z0.24 F9000.0',
+      `G1 X8.0 Y${primeY} Z0.24 F1800.0 E14 ; Prime line 1`,
+      `G1 X8.4 Y${primeY} Z0.24 F9000.0`,
+      'G1 X8.4 Y15 Z0.24 F1800.0 E28 ; Prime line 2',
+      'G92 E0',
+      'G1 Z2.0 F3000',
+    ].join('\n');
+  }
+
   return [
-    '; --- Creality Start G-code (STL Slicer Web) ---',
+    `; === ${WATERMARK} — ${printer.name} Start G-code ===`,
     'G90 ; Absolute positioning',
     'M82 ; Absolute extrusion',
     'M140 S[bed_temperature_initial_layer_single] ; Start heating bed',
@@ -362,9 +342,9 @@ export function getStartGcode(printer) {
 }
 
 export function getEndGcode(printer) {
-  const presentY = Math.max(180, printer.bedY - 10);
+  const presentY = Math.max(150, printer.bedY - 15);
   return [
-    '; --- Creality End G-code (Safe Shutdown) ---',
+    `; === ${WATERMARK} — ${printer.name} Safe End G-code ===`,
     'G91 ; Relative positioning',
     'G1 E-2 F2700 ; Retract',
     'G1 Z5 F2400 ; Lift nozzle',
