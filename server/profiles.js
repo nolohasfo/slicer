@@ -1,7 +1,7 @@
 // Printer Profiles (Strictly 4 Printers), Filament Presets, AMS Defaults & /slice Optimization Presets
-// Watermark: LION KING 67
+// Mikon Slicer — julio gak sengaja ngepromt bikin ini
 
-export const WATERMARK = 'LION KING 67';
+export const WATERMARK = 'Mikon Slicer (julio gak sengaja ngepromt bikin ini)';
 
 export const DEFAULT_PRINTER_ID = 'creality_ender3_v2';
 

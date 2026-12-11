@@ -67,7 +67,7 @@ export default function SlicePanel({
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <FileEdit size={14} /> Nama File Output (.gcode)
           </span>
-          <span className="watermark-tag">LION KING 67</span>
+          <span className="watermark-tag">Mikon Slicer</span>
         </div>
         <div className="field">
           <input

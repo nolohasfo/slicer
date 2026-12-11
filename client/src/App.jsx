@@ -475,11 +475,9 @@ export default function App() {
       {/* Top Bar */}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">
-            <Box size={17} />
-          </div>
-          <span>3D Web Slicer</span>
-          <span className="watermark-tag">LION KING 67</span>
+          <img src="./prc-logo.png" alt="PRC Logo" className="brand-logo" />
+          <span>Mikon Slicer</span>
+          <span className="watermark-tag">julio gak sengaja ngepromt bikin ini</span>
         </div>
 
         <nav className="nav-tabs">
@@ -507,7 +505,7 @@ export default function App() {
 
       {!config ? (
         <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)' }}>
-          Memuat konfigurasi LION KING 67 Slicer...
+          Memuat konfigurasi Mikon Slicer...
         </div>
       ) : tab === 'lab' ? (
         <GcodeTools

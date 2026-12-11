@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 
 /**
- * Interactive 3D Build Plate Viewport (Three.js) — LION KING 67 Edition.
+ * Interactive 3D Build Plate Viewport (Three.js) — Mikon Slicer.
  * Supports:
  * - Multi-object placement on the active bed
  * - Live AMS color-band vertex painting preview
@@ -407,7 +407,7 @@ export default function Viewport3D({
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <div className="watermark-overlay">LION KING 67</div>
+      <div className="watermark-overlay">julio gak sengaja ngepromt bikin ini</div>
     </div>
   );
 }
