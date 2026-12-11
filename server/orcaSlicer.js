@@ -114,7 +114,12 @@ function buildOrcaConfigs(cfgDir, params) {
     machine_max_speed_x: [String(Math.max(travelSpeed, 300))],
     machine_max_speed_y: [String(Math.max(travelSpeed, 300))],
     machine_start_gcode: getStartGcode(printer),
-    machine_end_gcode: getEndGcode(printer),
+    machine_end_gcode: getEndGcode(printer, {
+      enableAutoEject: Boolean(params.enableAutoEject),
+      ejectCoolTemp: params.ejectCoolTemp,
+      ejectSweepZ: params.ejectSweepZ,
+      ejectPasses: params.ejectPasses,
+    }),
     use_relative_e_distances: '0',
     layer_change_gcode: ';LAYER_CHANGE\n;Z:[layer_z]\n;HEIGHT:[layer_height]',
   };
@@ -220,6 +225,10 @@ function buildOrcaConfigs(cfgDir, params) {
       accel,
       enableSupport,
       brimWidth,
+      enableAutoEject: Boolean(params.enableAutoEject),
+      ejectCoolTemp: Number(params.ejectCoolTemp) || 28,
+      ejectSweepZ: Number(params.ejectSweepZ) || 3,
+      ejectPasses: Number(params.ejectPasses) || 2,
     },
   };
 }
@@ -273,7 +282,12 @@ function buildPrusaIni(cfgDir, params) {
     .replace(/\[bed_temperature_initial_layer_single\]/g, String(firstLayerBed))
     .replace(/\[nozzle_temperature_initial_layer\]/g, String(firstLayerNozzle))
     .replace(/\n/g, '\\n');
-  const endGcode = getEndGcode(printer).replace(/\n/g, '\\n');
+  const endGcode = getEndGcode(printer, {
+    enableAutoEject: Boolean(params.enableAutoEject),
+    ejectCoolTemp: params.ejectCoolTemp,
+    ejectSweepZ: params.ejectSweepZ,
+    ejectPasses: params.ejectPasses,
+  }).replace(/\n/g, '\\n');
 
   const ini = [
     `gcode_flavor = ${printer.gcodeFlavor === 'klipper' ? 'klipper' : 'marlin2'}`,
@@ -344,6 +358,10 @@ function buildPrusaIni(cfgDir, params) {
       accel,
       enableSupport,
       brimWidth,
+      enableAutoEject: Boolean(params.enableAutoEject),
+      ejectCoolTemp: Number(params.ejectCoolTemp) || 28,
+      ejectSweepZ: Number(params.ejectSweepZ) || 3,
+      ejectPasses: Number(params.ejectPasses) || 2,
     },
   };
 }

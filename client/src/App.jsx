@@ -16,6 +16,9 @@ import {
   Trash2,
   Copy,
   Layers,
+  FileEdit,
+  Printer,
+  Sliders,
 } from 'lucide-react';
 import { apiUrl } from './api.js';
 import Viewport3D from './components/Viewport3D.jsx';
@@ -42,6 +45,7 @@ const DEFAULT_AMS_SLOTS = [
 
 export default function App() {
   const [tab, setTab] = useState('slicer'); // 'slicer' | 'lab'
+  const [sidebarTab, setSidebarTab] = useState('file'); // 'file' | 'printer' | 'slice'
   const [config, setConfig] = useState(null);
 
   // Multi-object & Multi-bed state
@@ -95,6 +99,11 @@ export default function App() {
     nonPlanarAmplitude: 0.4,
     nonPlanarMaxAngle: 12,
     nonPlanarStartPct: 70,
+    // Auto-Eject (Nozzle pushes finished print after bed cools)
+    enableAutoEject: false,
+    ejectCoolTemp: 28,
+    ejectSweepZ: 3,
+    ejectPasses: 2,
   });
 
   const [uploading, setUploading] = useState(false);
@@ -814,8 +823,38 @@ export default function App() {
             </div>
           </section>
 
-          {/* Right Sidebar: Objects, Report, Settings & Slice Actions */}
+          {/* Right Sidebar: 3-Tab Pages (File, Printer & Filamen, Slicing) */}
           <aside className="sidebar">
+            <div className="sidebar-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'file'}
+                className={`sidebar-tab ${sidebarTab === 'file' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('file')}
+              >
+                <FileEdit size={13} /> 1. File
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'printer'}
+                className={`sidebar-tab ${sidebarTab === 'printer' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('printer')}
+              >
+                <Printer size={13} /> 2. Printer
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'slice'}
+                className={`sidebar-tab ${sidebarTab === 'slice' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('slice')}
+              >
+                <Sliders size={13} /> 3. Slicing
+              </button>
+            </div>
+
             <div className="sidebar-scroll">
               {error && (
                 <div className="alert alert-error">
@@ -840,8 +879,8 @@ export default function App() {
                 />
               )}
 
-              {/* Objects on Bed + Auto Brim & Support Status */}
-              {objects.length > 0 && (
+              {/* Objects on Bed + Auto Brim & Support Status (Tab 1: File) */}
+              {sidebarTab === 'file' && objects.length > 0 && (
                 <div className="section-card">
                   <div className="section-title">
                     <span>Objek di Bed {activeBedIndex + 1} ({activeBedObjects.length}/{objects.length} total)</span>
@@ -938,6 +977,7 @@ export default function App() {
               )}
 
               <SlicePanel
+                activeTab={sidebarTab}
                 config={config}
                 settings={settings}
                 onChange={setSettings}
@@ -947,6 +987,29 @@ export default function App() {
                 onOutputBaseNameChange={setOutputBaseName}
                 hasEmbeddedColors={hasEmbeddedColors}
               />
+
+              <div className="sidebar-step-nav">
+                {sidebarTab !== 'file' ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setSidebarTab(sidebarTab === 'slice' ? 'printer' : 'file')}
+                  >
+                    ← Sebelumnya
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {sidebarTab !== 'slice' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setSidebarTab(sidebarTab === 'file' ? 'printer' : 'slice')}
+                  >
+                    Lanjut →
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

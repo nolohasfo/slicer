@@ -10,9 +10,11 @@ import {
   Plus,
   Trash2,
   Sparkles,
+  LogOut,
 } from 'lucide-react';
 
 export default function SlicePanel({
+  activeTab = 'file', // 'file' | 'printer' | 'slice'
   config,
   settings,
   onChange,
@@ -58,9 +60,8 @@ export default function SlicePanel({
     );
   };
 
-  return (
-    <>
-      {/* 0. Edit Nama File Output */}
+  if (activeTab === 'file') {
+    return (
       <div className="section-card">
         <div className="section-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -81,109 +82,120 @@ export default function SlicePanel({
           </div>
         </div>
       </div>
+    );
+  }
 
-      {/* 1. Pilihan Printer (Hanya 4 Printer) */}
-      <div className="section-card">
-        <div className="section-title">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Printer size={14} /> Pilih Printer
-          </span>
+  if (activeTab === 'printer') {
+    return (
+      <>
+        {/* 1. Pilihan Printer (Hanya 4 Printer) */}
+        <div className="section-card">
+          <div className="section-title">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Printer size={14} /> Pilih Printer
+            </span>
+            {selectedPrinter && (
+              <span className="gold-readout">
+                {selectedPrinter.bedX}×{selectedPrinter.bedY}×{selectedPrinter.bedZ} mm
+              </span>
+            )}
+          </div>
+          <div className="field">
+            <select
+              value={settings.printerId}
+              onChange={(e) => set('printerId', e.target.value)}
+            >
+              {config.printers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.bedX}×{p.bedY} mm)
+                </option>
+              ))}
+            </select>
+          </div>
           {selectedPrinter && (
-            <span className="gold-readout">
-              {selectedPrinter.bedX}×{selectedPrinter.bedY}×{selectedPrinter.bedZ} mm
-            </span>
+            <div className="note-text">
+              {selectedPrinter.extruder} · Retract {selectedPrinter.retractionLength} mm · Max Flow{' '}
+              {selectedPrinter.defaults.maxVolumetricFlow} mm³/s
+              {selectedPrinter.supportsAms ? ' · Support AMS Lite (4 Warna)' : ''}
+            </div>
           )}
         </div>
-        <div className="field">
-          <select
-            value={settings.printerId}
-            onChange={(e) => set('printerId', e.target.value)}
-          >
-            {config.printers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.bedX}×{p.bedY} mm)
-              </option>
-            ))}
-          </select>
-        </div>
-        {selectedPrinter && (
-          <div className="note-text">
-            {selectedPrinter.extruder} · Retract {selectedPrinter.retractionLength} mm · Max Flow{' '}
-            {selectedPrinter.defaults.maxVolumetricFlow} mm³/s
-            {selectedPrinter.supportsAms ? ' · Support AMS Lite (4 Warna)' : ''}
-          </div>
-        )}
-      </div>
 
-      {/* 2. Filament & Suhu */}
-      <div className="section-card">
-        <div className="section-title">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Flame size={14} /> Filamen & Suhu
-          </span>
-          {selectedFilament && (
-            <span className="gold-readout">
-              {selectedFilament.density} g/cm³
+        {/* 2. Filament & Suhu */}
+        <div className="section-card">
+          <div className="section-title">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Flame size={14} /> Filamen & Suhu
             </span>
-          )}
+            {selectedFilament && (
+              <span className="gold-readout">
+                {selectedFilament.density} g/cm³
+              </span>
+            )}
+          </div>
+          <div className="field">
+            <select
+              value={settings.filamentId}
+              onChange={(e) => onSelectFilament(e.target.value)}
+            >
+              {config.filaments.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.nozzle}°C / Bed {f.bed}°C)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field-grid">
+            <div className="field">
+              <label>Nozzle Layer 1 (°C)</label>
+              <input
+                type="number"
+                min="170"
+                max="300"
+                value={settings.firstLayerNozzle}
+                onChange={(e) => set('firstLayerNozzle', Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Nozzle Print (°C)</label>
+              <input
+                type="number"
+                min="170"
+                max="300"
+                value={settings.nozzleTemp}
+                onChange={(e) => set('nozzleTemp', Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Bed Layer 1 (°C)</label>
+              <input
+                type="number"
+                min="0"
+                max="120"
+                value={settings.firstLayerBed}
+                onChange={(e) => set('firstLayerBed', Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Bed Print (°C)</label>
+              <input
+                type="number"
+                min="0"
+                max="120"
+                value={settings.bedTemp}
+                onChange={(e) => set('bedTemp', Number(e.target.value))}
+              />
+            </div>
+          </div>
+          {selectedFilament && <div className="note-text">{selectedFilament.notes}</div>}
         </div>
-        <div className="field">
-          <select
-            value={settings.filamentId}
-            onChange={(e) => onSelectFilament(e.target.value)}
-          >
-            {config.filaments.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name} ({f.nozzle}°C / Bed {f.bed}°C)
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field-grid">
-          <div className="field">
-            <label>Nozzle Layer 1 (°C)</label>
-            <input
-              type="number"
-              min="170"
-              max="300"
-              value={settings.firstLayerNozzle}
-              onChange={(e) => set('firstLayerNozzle', Number(e.target.value))}
-            />
-          </div>
-          <div className="field">
-            <label>Nozzle Print (°C)</label>
-            <input
-              type="number"
-              min="170"
-              max="300"
-              value={settings.nozzleTemp}
-              onChange={(e) => set('nozzleTemp', Number(e.target.value))}
-            />
-          </div>
-          <div className="field">
-            <label>Bed Layer 1 (°C)</label>
-            <input
-              type="number"
-              min="0"
-              max="120"
-              value={settings.firstLayerBed}
-              onChange={(e) => set('firstLayerBed', Number(e.target.value))}
-            />
-          </div>
-          <div className="field">
-            <label>Bed Print (°C)</label>
-            <input
-              type="number"
-              min="0"
-              max="120"
-              value={settings.bedTemp}
-              onChange={(e) => set('bedTemp', Number(e.target.value))}
-            />
-          </div>
-        </div>
-        {selectedFilament && <div className="note-text">{selectedFilament.notes}</div>}
-      </div>
+      </>
+    );
+  }
 
+  // activeTab === 'slice'
+  return (
+    <>
       {/* 3. Preset Optimasi /slice */}
       <div className="section-card">
         <div className="section-title">
@@ -295,9 +307,6 @@ export default function SlicePanel({
             onChange={(e) => set('enableSupport', e.target.checked)}
           />
         </label>
-        <div className="note-text">
-          Easy-Remove Support: Tree/Organic · Buildplate Only · Top Z-gap 0.24 mm · XY 0.5 mm · Interface renggang 0.4 mm (mudah dipatahkan).
-        </div>
 
         <label className="toggle-row">
           <span>Combine Infill setiap 2 layer (lebih cepat)</span>
@@ -309,7 +318,65 @@ export default function SlicePanel({
         </label>
       </div>
 
-      {/* 5. AMS Multi-Color System */}
+      {/* 5. Auto-Eject (Nozzle Dorong Hasil Print Setelah Bed Dingin) */}
+      <div className="section-card">
+        <div className="section-title">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <LogOut size={14} /> Auto-Eject (Dorong Hasil Print)
+          </span>
+          <span className="badge-mini ok">Cool & Push</span>
+        </div>
+
+        <label className="toggle-row">
+          <span>Dorong otomatis saat bed sudah dingin banget</span>
+          <input
+            type="checkbox"
+            checked={settings.enableAutoEject}
+            onChange={(e) => set('enableAutoEject', e.target.checked)}
+          />
+        </label>
+
+        {settings.enableAutoEject && (
+          <div className="field-grid-3">
+            <div className="field">
+              <label>Bed Dingin (°C)</label>
+              <input
+                type="number"
+                min="20"
+                max="45"
+                value={settings.ejectCoolTemp}
+                onChange={(e) => set('ejectCoolTemp', Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Tinggi Z (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="1.5"
+                max="20"
+                value={settings.ejectSweepZ}
+                onChange={(e) => set('ejectSweepZ', Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Sapuan (x)</label>
+              <input
+                type="number"
+                min="1"
+                max="3"
+                value={settings.ejectPasses}
+                onChange={(e) => set('ejectPasses', Number(e.target.value))}
+              />
+            </div>
+          </div>
+        )}
+        <div className="note-text">
+          Menunggu suhu bed turun hingga <span className="mono">≤ {settings.ejectCoolTemp}°C</span> (<span className="mono">M190 R{settings.ejectCoolTemp}</span>), lalu nozzle turun ke <span className="mono">Z={settings.ejectSweepZ}mm</span> dan mendorong hasil print ke depan hingga lepas dari bed.
+        </div>
+      </div>
+
+      {/* 6. AMS Multi-Color System */}
       <div className="section-card">
         <div className="section-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -393,7 +460,7 @@ export default function SlicePanel({
         )}
       </div>
 
-      {/* 6. Non-Planar System */}
+      {/* 7. Non-Planar System */}
       <div className="section-card">
         <div className="section-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

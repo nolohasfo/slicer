@@ -341,8 +341,54 @@ export function getStartGcode(printer) {
   ].join('\n');
 }
 
-export function getEndGcode(printer) {
+export function getEndGcode(printer, options = {}) {
   const presentY = Math.max(150, printer.bedY - 15);
+
+  if (options.enableAutoEject) {
+    const coolTemp = Math.max(20, Math.min(45, Number(options.ejectCoolTemp) || 28));
+    const sweepZ = Math.max(1.5, Math.min(20, Number(options.ejectSweepZ) || 3));
+    const passes = Math.max(1, Math.min(3, Number(options.ejectPasses) || 2));
+    const centerX = Math.round(printer.bedX / 2);
+    const backY = Math.max(120, printer.bedY - 10);
+    const frontY = 5;
+
+    const lines = [
+      `; === ${WATERMARK} — ${printer.name} AUTO-EJECT End G-code ===`,
+      `; Menunggu bed dingin <= ${coolTemp}C lalu nozzle mendorong hasil print`,
+      'G91 ; Relative positioning',
+      'G1 E-2 F2700 ; Retract filament',
+      'G1 Z15 F2400 ; Lift nozzle clear of print',
+      'G90 ; Absolute positioning',
+      'M104 S0 ; Hotend off immediately',
+      'M106 S255 ; Full fan to cool print faster',
+      `G1 X${centerX} Y${backY} F3600 ; Park behind print during cooldown`,
+      'M140 S0 ; Bed heater off',
+      `M190 R${coolTemp} ; Wait until bed cools down to ${coolTemp}C`,
+      'M106 S0 ; Fan off before pushing',
+    ];
+
+    for (let i = 0; i < passes; i++) {
+      const xOffset = i === 0 ? 0 : i === 1 ? -25 : 25;
+      const pushX = Math.max(15, Math.min(printer.bedX - 15, centerX + xOffset));
+      lines.push(
+        `; --- Auto-Eject Pass ${i + 1}/${passes} ---`,
+        `G1 X${pushX} Y${backY} F3600 ; Align behind print`,
+        `G1 Z${sweepZ.toFixed(1)} F1200 ; Lower to safe sweep height (${sweepZ.toFixed(1)}mm)`,
+        `G1 Y${frontY} F1800 ; Push finished print off the bed!`,
+        'G1 Z20 F2400 ; Lift clear'
+      );
+    }
+
+    lines.push(
+      `G1 X5 Y${backY} F3000 ; Park safely`,
+      'M106 S0 ; Fan off',
+      'M104 S0 ; Hotend off',
+      'M140 S0 ; Bed off',
+      'M84 ; Disable steppers'
+    );
+    return lines.join('\n');
+  }
+
   return [
     `; === ${WATERMARK} — ${printer.name} Safe End G-code ===`,
     'G91 ; Relative positioning',

@@ -104,6 +104,11 @@ export default function ReportPanel({
             Non-Planar ({effectiveSettings.nonPlanarResult.modifiedMoves} moves)
           </span>
         )}
+        {effectiveSettings?.enableAutoEject && (
+          <span className="badge-mini ok">
+            Auto-Eject ≤ {effectiveSettings.ejectCoolTemp}°C
+          </span>
+        )}
       </div>
 
       <div className="check-list">
