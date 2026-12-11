@@ -1,0 +1,10 @@
+node_modules/
+uploads/*
+!uploads/.gitkeep
+outputs/*
+!outputs/.gitkeep
+client/dist/
+*.zip
+*.log
+.env
+.DS_Store

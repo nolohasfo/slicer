@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sibi-stl-slicer-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3001"
+      - key: CORS_ORIGINS
+        value: https://sibi.uno,https://www.sibi.uno,https://slicer.sibi.uno
