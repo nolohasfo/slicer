@@ -328,7 +328,7 @@ export default function SlicePanel({
         </div>
 
         <label className="toggle-row">
-          <span>Dorong otomatis saat bed sudah dingin banget</span>
+          <span>Dorong otomatis setelah jeda pendinginan</span>
           <input
             type="checkbox"
             checked={settings.enableAutoEject}
@@ -339,13 +339,13 @@ export default function SlicePanel({
         {settings.enableAutoEject && (
           <div className="field-grid-3">
             <div className="field">
-              <label>Bed Dingin (°C)</label>
+              <label>Tunggu (menit)</label>
               <input
                 type="number"
-                min="20"
-                max="45"
-                value={settings.ejectCoolTemp}
-                onChange={(e) => set('ejectCoolTemp', Number(e.target.value))}
+                min="1"
+                max="60"
+                value={settings.ejectWaitMin}
+                onChange={(e) => set('ejectWaitMin', Number(e.target.value))}
               />
             </div>
             <div className="field">
@@ -372,7 +372,7 @@ export default function SlicePanel({
           </div>
         )}
         <div className="note-text">
-          Menunggu suhu bed turun hingga <span className="mono">≤ {settings.ejectCoolTemp}°C</span> (<span className="mono">M190 R{settings.ejectCoolTemp}</span>), lalu nozzle turun ke <span className="mono">Z={settings.ejectSweepZ}mm</span> dan mendorong hasil print ke depan hingga lepas dari bed.
+          Heater mati, fan 100% selama <span className="mono">{settings.ejectWaitMin} menit</span> (<span className="mono">G4</span> timer), lalu nozzle turun ke <span className="mono">Z={settings.ejectSweepZ}mm</span> dan mendorong hasil print ke depan hingga lepas.
         </div>
       </div>
 

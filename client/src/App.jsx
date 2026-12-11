@@ -99,9 +99,9 @@ export default function App() {
     nonPlanarAmplitude: 0.4,
     nonPlanarMaxAngle: 12,
     nonPlanarStartPct: 70,
-    // Auto-Eject (Nozzle pushes finished print after bed cools)
+    // Auto-Eject (Nozzle pushes finished print after cooldown timer)
     enableAutoEject: false,
-    ejectCoolTemp: 28,
+    ejectWaitMin: 15,
     ejectSweepZ: 3,
     ejectPasses: 2,
   });

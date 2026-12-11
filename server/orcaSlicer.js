@@ -116,7 +116,7 @@ function buildOrcaConfigs(cfgDir, params) {
     machine_start_gcode: getStartGcode(printer),
     machine_end_gcode: getEndGcode(printer, {
       enableAutoEject: Boolean(params.enableAutoEject),
-      ejectCoolTemp: params.ejectCoolTemp,
+      ejectWaitMin: params.ejectWaitMin,
       ejectSweepZ: params.ejectSweepZ,
       ejectPasses: params.ejectPasses,
     }),
@@ -226,7 +226,7 @@ function buildOrcaConfigs(cfgDir, params) {
       enableSupport,
       brimWidth,
       enableAutoEject: Boolean(params.enableAutoEject),
-      ejectCoolTemp: Number(params.ejectCoolTemp) || 28,
+      ejectWaitMin: Number(params.ejectWaitMin) || 15,
       ejectSweepZ: Number(params.ejectSweepZ) || 3,
       ejectPasses: Number(params.ejectPasses) || 2,
     },
@@ -284,7 +284,7 @@ function buildPrusaIni(cfgDir, params) {
     .replace(/\n/g, '\\n');
   const endGcode = getEndGcode(printer, {
     enableAutoEject: Boolean(params.enableAutoEject),
-    ejectCoolTemp: params.ejectCoolTemp,
+    ejectWaitMin: params.ejectWaitMin,
     ejectSweepZ: params.ejectSweepZ,
     ejectPasses: params.ejectPasses,
   }).replace(/\n/g, '\\n');
@@ -359,7 +359,7 @@ function buildPrusaIni(cfgDir, params) {
       enableSupport,
       brimWidth,
       enableAutoEject: Boolean(params.enableAutoEject),
-      ejectCoolTemp: Number(params.ejectCoolTemp) || 28,
+      ejectWaitMin: Number(params.ejectWaitMin) || 15,
       ejectSweepZ: Number(params.ejectSweepZ) || 3,
       ejectPasses: Number(params.ejectPasses) || 2,
     },

@@ -106,7 +106,7 @@ export default function ReportPanel({
         )}
         {effectiveSettings?.enableAutoEject && (
           <span className="badge-mini ok">
-            Auto-Eject ≤ {effectiveSettings.ejectCoolTemp}°C
+            Auto-Eject ({effectiveSettings.ejectWaitMin || 15} mnt)
           </span>
         )}
       </div>
