@@ -25,6 +25,7 @@ import Viewport3D from './components/Viewport3D.jsx';
 import SlicePanel from './components/SlicePanel.jsx';
 import ReportPanel from './components/ReportPanel.jsx';
 import GcodeTools from './components/GcodeTools.jsx';
+import BgmPlayer from './components/BgmPlayer.jsx';
 
 const DEFAULT_TRANSFORM = {
   scaleX: 1,
@@ -497,9 +498,12 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="engine-badge">
-          <span className={`engine-dot ${config?.slicerAvailable ? '' : 'offline'}`} />
-          {config?.slicerAvailable ? config.slicerEngine : 'Slicer Offline'}
+        <div className="topbar-right">
+          <BgmPlayer />
+          <div className="engine-badge">
+            <span className={`engine-dot ${config?.slicerAvailable ? '' : 'offline'}`} />
+            {config?.slicerAvailable ? config.slicerEngine : 'Slicer Offline'}
+          </div>
         </div>
       </header>
 

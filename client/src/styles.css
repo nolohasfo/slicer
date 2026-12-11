@@ -204,6 +204,65 @@ body {
   box-shadow: 0 0 8px rgba(217, 4, 41, 0.75);
 }
 
+/* Compact Topbar BGM Player */
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bgm-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+}
+
+.bgm-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bgm-btn:hover {
+  border-color: var(--accent-crimson);
+  background: var(--bg-hover);
+}
+
+.bgm-btn.playing {
+  background: var(--accent-crimson);
+  border-color: var(--accent-crimson);
+  color: #FFFFFF;
+}
+
+.bgm-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgm-vol {
+  width: 48px;
+  accent-color: var(--accent-crimson);
+  cursor: pointer;
+}
+
 /* Main Studio Layout */
 .studio-layout {
   flex: 1;
