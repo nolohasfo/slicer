@@ -202,9 +202,13 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-// ==================== CONFIG (PROTECTED) ====================
+// ==================== HEALTH & PUBLIC CONFIG ====================
 
-app.get('/api/config', requireAuth, (_req, res) => {
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'Mikon Slicer', watermark: WATERMARK });
+});
+
+app.get('/api/config', (_req, res) => {
   const detected = detectSlicerEngine();
   res.json({
     watermark: WATERMARK,
