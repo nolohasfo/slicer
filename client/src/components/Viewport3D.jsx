@@ -407,7 +407,7 @@ export default function Viewport3D({
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <div className="watermark-overlay">julio gak sengaja ngepromt bikin ini</div>
+      <div className="watermark-overlay">by lion king 67</div>
     </div>
   );
 }

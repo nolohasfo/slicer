@@ -32,6 +32,30 @@ import {
   extractGcodePreview,
 } from './gcodeHelper.js';
 import { detectSlicerEngine, runOrcaSlice } from './orcaSlicer.js';
+import {
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginFailure,
+  signToken,
+  verifyToken,
+  registerUser,
+  loginUser,
+  loginAdmin,
+  getUserById,
+  getUserDirs,
+  addStoredModel,
+  getStoredModel,
+  deleteStoredModel,
+  addSliceHistory,
+  getSliceHistoryByJobId,
+  deleteSliceHistory,
+  getUserStorageSummary,
+  adminListUsers,
+  adminGetUserDetail,
+  adminResetUserPassword,
+  adminClearUserStorage,
+  adminDeleteUser,
+} from './authStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,6 +72,14 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'https://sibi.uno,https://ww
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+
+// Basic security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
 app.use(
   cors({
@@ -75,9 +107,6 @@ const upload = multer({
   limits: { fileSize: 150 * 1024 * 1024 },
 });
 
-const models = new Map();
-const gcodeJobs = new Map();
-
 function sanitizeId(raw) {
   return String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '');
 }
@@ -91,7 +120,91 @@ function sanitizeFilename(raw, fallback = 'model') {
   return cleaned || fallback;
 }
 
-app.get('/api/config', (_req, res) => {
+function extractToken(req) {
+  const auth = req.headers.authorization || '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  if (req.query?.token) return String(req.query.token).trim();
+  return null;
+}
+
+function requireAuth(req, res, next) {
+  const token = extractToken(req);
+  const decoded = verifyToken(token);
+  if (!decoded) {
+    return res.status(401).json({ error: 'Sesi tidak valid atau belum login. Silakan login dengan email @apps.ipb.ac.id.' });
+  }
+  const user = getUserById(decoded.id);
+  if (!user) {
+    return res.status(401).json({ error: 'Akun tidak ditemukan atau telah dihapus.' });
+  }
+  req.user = user;
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Akses ditolak. Hanya Admin yang diizinkan mengakses endpoint ini.' });
+  }
+  next();
+}
+
+// ==================== PUBLIC AUTH ROUTES ====================
+
+app.post('/api/auth/register', (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress;
+  const rl = checkLoginRateLimit(ip);
+  if (!rl.allowed) return res.status(429).json({ error: rl.message });
+
+  try {
+    const user = registerUser(req.body || {});
+    clearLoginFailure(ip);
+    const token = signToken({ id: user.id, role: user.role, email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    recordLoginFailure(ip);
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress;
+  const rl = checkLoginRateLimit(ip);
+  if (!rl.allowed) return res.status(429).json({ error: rl.message });
+
+  try {
+    const user = loginUser(req.body || {});
+    clearLoginFailure(ip);
+    const token = signToken({ id: user.id, role: user.role, email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    recordLoginFailure(ip);
+    res.status(401).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/admin-login', (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress;
+  const rl = checkLoginRateLimit(ip);
+  if (!rl.allowed) return res.status(429).json({ error: rl.message });
+
+  try {
+    const user = loginAdmin(req.body || {});
+    clearLoginFailure(ip);
+    const token = signToken({ id: user.id, role: 'admin', email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    recordLoginFailure(ip);
+    res.status(401).json({ error: err.message });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  res.json({ user: req.user });
+});
+
+// ==================== CONFIG (PROTECTED) ====================
+
+app.get('/api/config', requireAuth, (_req, res) => {
   const detected = detectSlicerEngine();
   res.json({
     watermark: WATERMARK,
@@ -105,40 +218,119 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
-// Upload 1 or multiple STL files
-app.post('/api/upload-stl', upload.any(), (req, res) => {
+// ==================== USER STORAGE & HISTORY ====================
+
+app.get('/api/user/storage', requireAuth, (req, res) => {
+  try {
+    res.json(getUserStorageSummary(req.user.id));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/user/models/:modelId', requireAuth, (req, res) => {
+  const ok = deleteStoredModel(sanitizeId(req.params.modelId), req.user.id, req.user.role === 'admin');
+  if (!ok) return res.status(404).json({ error: 'File STL tidak ditemukan.' });
+  res.json({ deleted: true });
+});
+
+app.delete('/api/user/history/:jobId', requireAuth, (req, res) => {
+  const ok = deleteSliceHistory(sanitizeId(req.params.jobId), req.user.id, req.user.role === 'admin');
+  if (!ok) return res.status(404).json({ error: 'History slice tidak ditemukan.' });
+  res.json({ deleted: true });
+});
+
+// ==================== ADMIN ONLY ROUTES ====================
+
+app.get('/api/admin/users', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ users: adminListUsers() });
+});
+
+app.get('/api/admin/users/:userId', requireAuth, requireAdmin, (req, res) => {
+  const detail = adminGetUserDetail(sanitizeId(req.params.userId));
+  if (!detail) return res.status(404).json({ error: 'User tidak ditemukan.' });
+  res.json({ user: detail });
+});
+
+app.post('/api/admin/users/:userId/reset-password', requireAuth, requireAdmin, (req, res) => {
+  try {
+    const result = adminResetUserPassword(sanitizeId(req.params.userId), req.body?.newPassword);
+    res.json({ ok: true, user: result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:userId/storage', requireAuth, requireAdmin, (req, res) => {
+  try {
+    res.json(adminClearUserStorage(sanitizeId(req.params.userId)));
+  } catch (err) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:userId', requireAuth, requireAdmin, (req, res) => {
+  try {
+    res.json(adminDeleteUser(sanitizeId(req.params.userId)));
+  } catch (err) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+// ==================== SLICER & STL ROUTES (PROTECTED) ====================
+
+app.post('/api/upload-stl', requireAuth, upload.any(), (req, res) => {
   try {
     const files = req.files || [];
     if (!files.length) {
       return res.status(400).json({ error: 'File STL tidak ditemukan.' });
     }
 
+    const { stlsDir } = getUserDirs(req.user.id);
     const uploaded = [];
+
     for (const file of files) {
       const ext = path.extname(file.originalname).toLowerCase();
       if (ext !== '.stl') {
-        fs.unlinkSync(file.path);
+        try { fs.unlinkSync(file.path); } catch {}
         continue;
       }
 
       const { triangles, hasEmbeddedColors, detectedColors } = parseStlWithColors(file.path);
       if (!triangles.length) {
-        fs.unlinkSync(file.path);
+        try { fs.unlinkSync(file.path); } catch {}
         continue;
       }
 
+      const modelId = 'm_' + crypto.randomBytes(6).toString('hex');
+      const safeOrig = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const permanentPath = path.join(stlsDir, `${modelId}_${safeOrig}`);
+      fs.renameSync(file.path, permanentPath);
+
+      const sizeBytes = fs.statSync(permanentPath).size;
       const normalized = transformTriangles(triangles, {});
       const bounds = computeBounds(normalized);
       const layFlat = computeLayFlatRotation(triangles);
       const analysis = analyzeMeshNeeds(normalized);
-      const modelId = crypto.randomBytes(6).toString('hex');
 
-      models.set(modelId, {
+      const layFlatSlim = {
+        rotateX: layFlat.rotateX,
+        rotateY: layFlat.rotateY,
+        rotateZ: layFlat.rotateZ,
+        sizeX: layFlat.sizeX,
+        sizeY: layFlat.sizeY,
+        sizeZ: layFlat.sizeZ,
+      };
+
+      addStoredModel({
         id: modelId,
+        userId: req.user.id,
         originalName: file.originalname,
-        filePath: file.path,
+        filePath: permanentPath,
+        sizeBytes,
         bounds,
-        layFlat,
+        layFlat: layFlatSlim,
+        analysis,
         hasEmbeddedColors,
         detectedColors,
         uploadedAt: Date.now(),
@@ -147,15 +339,9 @@ app.post('/api/upload-stl', upload.any(), (req, res) => {
       uploaded.push({
         modelId,
         filename: file.originalname,
+        sizeBytes,
         bounds,
-        layFlat: {
-          rotateX: layFlat.rotateX,
-          rotateY: layFlat.rotateY,
-          rotateZ: layFlat.rotateZ,
-          sizeX: layFlat.sizeX,
-          sizeY: layFlat.sizeY,
-          sizeZ: layFlat.sizeZ,
-        },
+        layFlat: layFlatSlim,
         analysis,
         hasEmbeddedColors,
         detectedColors,
@@ -167,7 +353,6 @@ app.post('/api/upload-stl', upload.any(), (req, res) => {
       return res.status(400).json({ error: 'Tidak ada file .stl yang valid.' });
     }
 
-    // Backwards-compatible: spread first model fields + include `models` array
     res.json({
       ...uploaded[0],
       models: uploaded,
@@ -177,22 +362,25 @@ app.post('/api/upload-stl', upload.any(), (req, res) => {
   }
 });
 
-app.get('/api/models/:modelId', (req, res) => {
-  const model = models.get(sanitizeId(req.params.modelId));
+app.get('/api/models/:modelId', requireAuth, (req, res) => {
+  const model = getStoredModel(sanitizeId(req.params.modelId));
   if (!model || !fs.existsSync(model.filePath)) {
     return res.status(404).json({ error: 'Model tidak ditemukan.' });
+  }
+  if (model.userId !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Tidak punya izin mengakses file user lain.' });
   }
   res.sendFile(model.filePath);
 });
 
-// Re-analyze brim & support needs for objects after transform/rotation/filament change
-app.post('/api/analyze-objects', (req, res) => {
+app.post('/api/analyze-objects', requireAuth, (req, res) => {
   try {
     const { objects = [], filamentId = 'PLA' } = req.body || {};
     const results = [];
     for (const obj of objects) {
-      const model = models.get(sanitizeId(obj.modelId));
+      const model = getStoredModel(sanitizeId(obj.modelId));
       if (!model || !fs.existsSync(model.filePath)) continue;
+      if (model.userId !== req.user.id && req.user.role !== 'admin') continue;
       const tris = parseStl(model.filePath);
       const transformed = transformTriangles(tris, obj.transform || {});
       const analysis = analyzeMeshNeeds(transformed, { filamentId });
@@ -204,8 +392,7 @@ app.post('/api/analyze-objects', (req, res) => {
   }
 });
 
-// Auto Placement (with Auto Lay-Flat) & Auto Multi-Bed Split
-app.post('/api/auto-arrange', (req, res) => {
+app.post('/api/auto-arrange', requireAuth, (req, res) => {
   try {
     const {
       objects = [],
@@ -220,8 +407,9 @@ app.post('/api/auto-arrange', (req, res) => {
     const prepared = [];
 
     for (const obj of objects) {
-      const model = models.get(sanitizeId(obj.modelId));
+      const model = getStoredModel(sanitizeId(obj.modelId));
       if (!model || !fs.existsSync(model.filePath)) continue;
+      if (model.userId !== req.user.id && req.user.role !== 'admin') continue;
 
       const tris = parseStl(model.filePath);
       const baseTransform = {
@@ -294,8 +482,7 @@ app.post('/api/auto-arrange', (req, res) => {
   }
 });
 
-// Slice 1 or multiple beds into separate G-code files
-app.post('/api/slice-beds', async (req, res) => {
+app.post('/api/slice-beds', requireAuth, async (req, res) => {
   try {
     const { beds = [], settings = {}, outputBaseName = '' } = req.body || {};
     if (!beds.length) {
@@ -304,24 +491,28 @@ app.post('/api/slice-beds', async (req, res) => {
 
     const printer = PRINTERS[settings.printerId] || PRINTERS[DEFAULT_PRINTER_ID];
     const filament = FILAMENTS[settings.filamentId] || FILAMENTS.PLA;
+    const { gcodesDir } = getUserDirs(req.user.id);
     const slicedBeds = [];
 
     for (const bed of beds) {
-      const bedObjs = (bed.objects || []).filter((o) => models.has(sanitizeId(o.modelId)));
+      const bedObjs = (bed.objects || []).filter((o) => {
+        const m = getStoredModel(sanitizeId(o.modelId));
+        return m && fs.existsSync(m.filePath) && (m.userId === req.user.id || req.user.role === 'admin');
+      });
       if (!bedObjs.length) continue;
 
-      const jobId = crypto.randomBytes(6).toString('hex');
-      const jobDir = path.join(OUTPUTS_DIR, jobId);
+      const jobId = 'g_' + crypto.randomBytes(6).toString('hex');
+      const jobDir = path.join(gcodesDir, jobId);
       fs.mkdirSync(jobDir, { recursive: true });
 
-      const firstModel = models.get(sanitizeId(bedObjs[0].modelId));
+      const firstModel = getStoredModel(sanitizeId(bedObjs[0].modelId));
       const fallbackBase = path.basename(firstModel.originalName, path.extname(firstModel.originalName));
       const chosenBase = sanitizeFilename(bed.customName || outputBaseName, fallbackBase);
       const bedSuffix = beds.length > 1 ? `_bed${bed.bedIndex + 1}` : '';
       const preparedStlPath = path.join(jobDir, `${chosenBase}${bedSuffix}_prepared.stl`);
 
       const placedItems = bedObjs.map((o) => ({
-        filePath: models.get(sanitizeId(o.modelId)).filePath,
+        filePath: getStoredModel(sanitizeId(o.modelId)).filePath,
         transform: o.transform || {},
         posX: Number(o.posX) || 0,
         posY: Number(o.posY) || 0,
@@ -339,7 +530,6 @@ app.post('/api/slice-beds', async (req, res) => {
         });
       }
 
-      // Auto Brim & Auto Support per bed (if auto mode enabled or object flags set)
       const bedSettings = { ...settings };
       if (settings.autoBrimSupport !== false) {
         const anySupport = bedObjs.some((o) => Boolean(o.needsSupport));
@@ -354,6 +544,9 @@ app.post('/api/slice-beds', async (req, res) => {
         params: bedSettings,
       });
 
+      // Remove intermediate prepared STL to save user storage space
+      try { fs.rmSync(preparedStlPath, { force: true }); } catch {}
+
       const analysis = analyzeGcode(sliceResult.gcodePath, {
         filament: filament.id,
         bedX: printer.bedX,
@@ -363,14 +556,21 @@ app.post('/api/slice-beds', async (req, res) => {
 
       const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
       const downloadName = `${chosenBase}${bedSuffix}_${printer.id}_${filament.id.toLowerCase()}.gcode`;
+      const sizeBytes = fs.statSync(sliceResult.gcodePath).size;
 
-      gcodeJobs.set(jobId, {
+      addSliceHistory({
         id: jobId,
+        userId: req.user.id,
         bedIndex: bed.bedIndex,
+        jobDir,
         filePath: sliceResult.gcodePath,
         downloadName,
         printerId: printer.id,
+        printerName: printer.name,
         filamentId: filament.id,
+        sizeBytes,
+        effectiveSettings: sliceResult.effectiveSettings,
+        analysis: { ...analysis, estCostIdr },
         createdAt: Date.now(),
       });
 
@@ -400,93 +600,14 @@ app.post('/api/slice-beds', async (req, res) => {
   }
 });
 
-// Single-model legacy endpoint (kept for compatibility)
-app.post('/api/slice', async (req, res) => {
+app.get('/api/gcode/:jobId/preview', requireAuth, (req, res) => {
   try {
-    const { modelId, transform = {}, settings = {}, outputBaseName = '' } = req.body || {};
-    const model = models.get(sanitizeId(modelId));
-    if (!model || !fs.existsSync(model.filePath)) {
-      return res.status(404).json({ error: 'Model STL tidak ditemukan. Upload ulang terlebih dahulu.' });
-    }
-
-    const jobId = crypto.randomBytes(6).toString('hex');
-    const jobDir = path.join(OUTPUTS_DIR, jobId);
-    fs.mkdirSync(jobDir, { recursive: true });
-
-    const fallbackBase = path.basename(model.originalName, path.extname(model.originalName));
-    const baseName = sanitizeFilename(outputBaseName, fallbackBase);
-    const preparedStlPath = path.join(jobDir, `${baseName}_prepared.stl`);
-
-    const transformedBounds = transformStl(model.filePath, preparedStlPath, {
-      scaleX: Number(transform.scaleX) || 1,
-      scaleY: Number(transform.scaleY) || 1,
-      scaleZ: Number(transform.scaleZ) || 1,
-      rotateX: Number(transform.rotateX) || 0,
-      rotateY: Number(transform.rotateY) || 0,
-      rotateZ: Number(transform.rotateZ) || 0,
-      mirrorX: Boolean(transform.mirrorX),
-    });
-
-    const printer = PRINTERS[settings.printerId] || PRINTERS[DEFAULT_PRINTER_ID];
-    const filament = FILAMENTS[settings.filamentId] || FILAMENTS.PLA;
-
-    if (
-      transformedBounds.sizeX > printer.bedX ||
-      transformedBounds.sizeY > printer.bedY ||
-      transformedBounds.sizeZ > printer.bedZ
-    ) {
-      return res.status(400).json({
-        error: `Ukuran model (${transformedBounds.sizeX}×${transformedBounds.sizeY}×${transformedBounds.sizeZ} mm) melebihi bed ${printer.name} (${printer.bedX}×${printer.bedY}×${printer.bedZ} mm). Perkecil skala terlebih dahulu.`,
-      });
-    }
-
-    const sliceResult = await runOrcaSlice({
-      stlPath: preparedStlPath,
-      outputDir: jobDir,
-      params: settings,
-    });
-
-    const analysis = analyzeGcode(sliceResult.gcodePath, {
-      filament: filament.id,
-      bedX: printer.bedX,
-      bedY: printer.bedY,
-      bedZ: printer.bedZ,
-    });
-
-    const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
-    const downloadName = `${baseName}_${printer.id}_${filament.id.toLowerCase()}.gcode`;
-
-    gcodeJobs.set(jobId, {
-      id: jobId,
-      bedIndex: 0,
-      filePath: sliceResult.gcodePath,
-      downloadName,
-      printerId: printer.id,
-      filamentId: filament.id,
-      createdAt: Date.now(),
-    });
-
-    res.json({
-      jobId,
-      downloadUrl: `/api/download/${jobId}`,
-      previewUrl: `/api/gcode/${jobId}/preview`,
-      downloadName,
-      transformedBounds,
-      effectiveSettings: sliceResult.effectiveSettings,
-      analysis: { ...analysis, estCostIdr },
-    });
-  } catch (err) {
-    console.error('[SLICE ERROR]', err);
-    res.status(500).json({ error: err.message || 'Gagal melakukan slicing.' });
-  }
-});
-
-// G-code 3D toolpath preview endpoint
-app.get('/api/gcode/:jobId/preview', (req, res) => {
-  try {
-    const job = gcodeJobs.get(sanitizeId(req.params.jobId));
+    const job = getSliceHistoryByJobId(sanitizeId(req.params.jobId));
     if (!job || !fs.existsSync(job.filePath)) {
       return res.status(404).json({ error: 'File G-code tidak ditemukan.' });
+    }
+    if (job.userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Tidak punya izin mengakses G-code user lain.' });
     }
     const preview = extractGcodePreview(job.filePath);
     res.json({
@@ -500,51 +621,77 @@ app.get('/api/gcode/:jobId/preview', (req, res) => {
   }
 });
 
-// Analyze uploaded G-code or existing jobId
-app.post('/api/gcode/analyze', upload.single('file'), (req, res) => {
+app.post('/api/gcode/analyze', requireAuth, upload.single('file'), (req, res) => {
   try {
     const filamentId = req.body?.filamentId || 'PLA';
     const printerId = req.body?.printerId || DEFAULT_PRINTER_ID;
     const printer = PRINTERS[printerId] || PRINTERS[DEFAULT_PRINTER_ID];
     const filament = FILAMENTS[filamentId] || FILAMENTS.PLA;
+    const { gcodesDir } = getUserDirs(req.user.id);
 
     let gcodePath;
     let jobId = sanitizeId(req.body?.jobId);
     let downloadName;
 
     if (req.file) {
-      gcodePath = req.file.path;
-      jobId = crypto.randomBytes(6).toString('hex');
+      jobId = 'g_' + crypto.randomBytes(6).toString('hex');
+      const jobDir = path.join(gcodesDir, jobId);
+      fs.mkdirSync(jobDir, { recursive: true });
       downloadName = req.file.originalname;
-      gcodeJobs.set(jobId, {
+      gcodePath = path.join(jobDir, downloadName.replace(/[^a-zA-Z0-9._-]/g, '_'));
+      fs.renameSync(req.file.path, gcodePath);
+
+      const analysis = analyzeGcode(gcodePath, {
+        filament: filament.id,
+        bedX: printer.bedX,
+        bedY: printer.bedY,
+        bedZ: printer.bedZ,
+      });
+      const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
+      addSliceHistory({
         id: jobId,
+        userId: req.user.id,
+        bedIndex: 0,
+        jobDir,
         filePath: gcodePath,
         downloadName,
         printerId: printer.id,
+        printerName: printer.name,
         filamentId: filament.id,
+        sizeBytes: fs.statSync(gcodePath).size,
+        effectiveSettings: { printer: printer.name, filament: filament.name },
+        analysis: { ...analysis, estCostIdr },
         createdAt: Date.now(),
       });
-    } else if (jobId && gcodeJobs.has(jobId)) {
-      const job = gcodeJobs.get(jobId);
-      gcodePath = job.filePath;
-      downloadName = job.downloadName;
-    } else {
-      return res.status(400).json({ error: 'Upload file .gcode atau pilih hasil slice yang ada.' });
+      return res.json({
+        jobId,
+        downloadName,
+        downloadUrl: `/api/download/${jobId}`,
+        previewUrl: `/api/gcode/${jobId}/preview`,
+        analysis: { ...analysis, estCostIdr },
+      });
     }
 
-    const analysis = analyzeGcode(gcodePath, {
+    const existing = jobId ? getSliceHistoryByJobId(jobId) : null;
+    if (!existing || !fs.existsSync(existing.filePath)) {
+      return res.status(400).json({ error: 'Upload file .gcode atau pilih hasil slice yang ada.' });
+    }
+    if (existing.userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Tidak punya izin mengakses file user lain.' });
+    }
+
+    const analysis = analyzeGcode(existing.filePath, {
       filament: filament.id,
       bedX: printer.bedX,
       bedY: printer.bedY,
       bedZ: printer.bedZ,
     });
-
     const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
     res.json({
-      jobId,
-      downloadName,
-      downloadUrl: `/api/download/${jobId}`,
-      previewUrl: `/api/gcode/${jobId}/preview`,
+      jobId: existing.id,
+      downloadName: existing.downloadName,
+      downloadUrl: `/api/download/${existing.id}`,
+      previewUrl: `/api/gcode/${existing.id}/preview`,
       analysis: { ...analysis, estCostIdr },
     });
   } catch (err) {
@@ -552,22 +699,24 @@ app.post('/api/gcode/analyze', upload.single('file'), (req, res) => {
   }
 });
 
-// Retemp existing job or uploaded G-code
-app.post('/api/gcode/retemp', upload.single('file'), (req, res) => {
+app.post('/api/gcode/retemp', requireAuth, upload.single('file'), (req, res) => {
   try {
     const sourceJobId = sanitizeId(req.body?.jobId);
     const printerId = req.body?.printerId || DEFAULT_PRINTER_ID;
     const filamentId = req.body?.filamentId || 'PLA';
     const printer = PRINTERS[printerId] || PRINTERS[DEFAULT_PRINTER_ID];
     const filament = FILAMENTS[filamentId] || FILAMENTS.PLA;
+    const { gcodesDir } = getUserDirs(req.user.id);
 
     let inPath;
     let baseName = 'model';
     if (req.file) {
       inPath = req.file.path;
       baseName = path.basename(req.file.originalname, path.extname(req.file.originalname));
-    } else if (sourceJobId && gcodeJobs.has(sourceJobId)) {
-      const job = gcodeJobs.get(sourceJobId);
+    } else if (sourceJobId) {
+      const job = getSliceHistoryByJobId(sourceJobId);
+      if (!job || !fs.existsSync(job.filePath)) return res.status(400).json({ error: 'File G-code tidak ditemukan.' });
+      if (job.userId !== req.user.id && req.user.role !== 'admin') return res.status(403).json({ error: 'Akses ditolak.' });
       inPath = job.filePath;
       baseName = path.basename(job.downloadName, path.extname(job.downloadName));
     } else {
@@ -578,31 +727,33 @@ app.post('/api/gcode/retemp', upload.single('file'), (req, res) => {
     const bed = Number(req.body.bed);
     const firstNozzle = req.body.firstNozzle ? Number(req.body.firstNozzle) : nozzle;
     const firstBed = req.body.firstBed ? Number(req.body.firstBed) : bed;
+    if (!nozzle || !bed) return res.status(400).json({ error: 'Suhu nozzle dan bed wajib diisi.' });
 
-    if (!nozzle || !bed) {
-      return res.status(400).json({ error: 'Suhu nozzle dan bed wajib diisi.' });
-    }
-
-    const newJobId = crypto.randomBytes(6).toString('hex');
-    const outDir = path.join(OUTPUTS_DIR, newJobId);
+    const newJobId = 'g_' + crypto.randomBytes(6).toString('hex');
+    const outDir = path.join(gcodesDir, newJobId);
     fs.mkdirSync(outDir, { recursive: true });
     const downloadName = `${baseName}_retemp_${nozzle}C_${bed}C.gcode`;
     const outPath = path.join(outDir, downloadName);
 
     const summary = retempGcode(inPath, outPath, { nozzle, bed, firstNozzle, firstBed });
-    const analysis = analyzeGcode(outPath, {
-      filament: filament.id,
-      bedX: printer.bedX,
-      bedY: printer.bedY,
-      bedZ: printer.bedZ,
-    });
+    if (req.file) try { fs.unlinkSync(req.file.path); } catch {}
 
-    gcodeJobs.set(newJobId, {
+    const analysis = analyzeGcode(outPath, { filament: filament.id, bedX: printer.bedX, bedY: printer.bedY, bedZ: printer.bedZ });
+    const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
+
+    addSliceHistory({
       id: newJobId,
+      userId: req.user.id,
+      bedIndex: 0,
+      jobDir: outDir,
       filePath: outPath,
       downloadName,
       printerId: printer.id,
+      printerName: printer.name,
       filamentId: filament.id,
+      sizeBytes: fs.statSync(outPath).size,
+      effectiveSettings: { printer: printer.name, filament: filament.name },
+      analysis: { ...analysis, estCostIdr },
       createdAt: Date.now(),
     });
 
@@ -612,32 +763,31 @@ app.post('/api/gcode/retemp', upload.single('file'), (req, res) => {
       previewUrl: `/api/gcode/${newJobId}/preview`,
       downloadName,
       summary,
-      analysis: {
-        ...analysis,
-        estCostIdr: Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr),
-      },
+      analysis: { ...analysis, estCostIdr },
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Speedup existing job or uploaded G-code
-app.post('/api/gcode/speedup', upload.single('file'), (req, res) => {
+app.post('/api/gcode/speedup', requireAuth, upload.single('file'), (req, res) => {
   try {
     const sourceJobId = sanitizeId(req.body?.jobId);
     const printerId = req.body?.printerId || DEFAULT_PRINTER_ID;
     const filamentId = req.body?.filamentId || 'PLA';
     const printer = PRINTERS[printerId] || PRINTERS[DEFAULT_PRINTER_ID];
     const filament = FILAMENTS[filamentId] || FILAMENTS.PLA;
+    const { gcodesDir } = getUserDirs(req.user.id);
 
     let inPath;
     let baseName = 'model';
     if (req.file) {
       inPath = req.file.path;
       baseName = path.basename(req.file.originalname, path.extname(req.file.originalname));
-    } else if (sourceJobId && gcodeJobs.has(sourceJobId)) {
-      const job = gcodeJobs.get(sourceJobId);
+    } else if (sourceJobId) {
+      const job = getSliceHistoryByJobId(sourceJobId);
+      if (!job || !fs.existsSync(job.filePath)) return res.status(400).json({ error: 'File G-code tidak ditemukan.' });
+      if (job.userId !== req.user.id && req.user.role !== 'admin') return res.status(403).json({ error: 'Akses ditolak.' });
       inPath = job.filePath;
       baseName = path.basename(job.downloadName, path.extname(job.downloadName));
     } else {
@@ -651,33 +801,31 @@ app.post('/api/gcode/speedup', upload.single('file'), (req, res) => {
     const accel = req.body.accel ? Number(req.body.accel) : null;
     const nozzleBump = Number(req.body.nozzleBump) || 0;
 
-    const newJobId = crypto.randomBytes(6).toString('hex');
-    const outDir = path.join(OUTPUTS_DIR, newJobId);
+    const newJobId = 'g_' + crypto.randomBytes(6).toString('hex');
+    const outDir = path.join(gcodesDir, newJobId);
     fs.mkdirSync(outDir, { recursive: true });
     const downloadName = `${baseName}_fast_x${factor}.gcode`;
     const outPath = path.join(outDir, downloadName);
 
-    const summary = speedupGcode(inPath, outPath, {
-      factor,
-      maxPrintMms,
-      maxTravelMms,
-      keepFirstLayer,
-      accel,
-      nozzleBump,
-    });
-    const analysis = analyzeGcode(outPath, {
-      filament: filament.id,
-      bedX: printer.bedX,
-      bedY: printer.bedY,
-      bedZ: printer.bedZ,
-    });
+    const summary = speedupGcode(inPath, outPath, { factor, maxPrintMms, maxTravelMms, keepFirstLayer, accel, nozzleBump });
+    if (req.file) try { fs.unlinkSync(req.file.path); } catch {}
 
-    gcodeJobs.set(newJobId, {
+    const analysis = analyzeGcode(outPath, { filament: filament.id, bedX: printer.bedX, bedY: printer.bedY, bedZ: printer.bedZ });
+    const estCostIdr = Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr);
+
+    addSliceHistory({
       id: newJobId,
+      userId: req.user.id,
+      bedIndex: 0,
+      jobDir: outDir,
       filePath: outPath,
       downloadName,
       printerId: printer.id,
+      printerName: printer.name,
       filamentId: filament.id,
+      sizeBytes: fs.statSync(outPath).size,
+      effectiveSettings: { printer: printer.name, filament: filament.name },
+      analysis: { ...analysis, estCostIdr },
       createdAt: Date.now(),
     });
 
@@ -687,21 +835,20 @@ app.post('/api/gcode/speedup', upload.single('file'), (req, res) => {
       previewUrl: `/api/gcode/${newJobId}/preview`,
       downloadName,
       summary,
-      analysis: {
-        ...analysis,
-        estCostIdr: Math.round((analysis.filamentWeightG / 1000) * filament.costPerKgIdr),
-      },
+      analysis: { ...analysis, estCostIdr },
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Download G-code with optional custom filename override (?name=...)
-app.get('/api/download/:jobId', (req, res) => {
-  const job = gcodeJobs.get(sanitizeId(req.params.jobId));
+app.get('/api/download/:jobId', requireAuth, (req, res) => {
+  const job = getSliceHistoryByJobId(sanitizeId(req.params.jobId));
   if (!job || !fs.existsSync(job.filePath)) {
     return res.status(404).json({ error: 'File G-code tidak ditemukan.' });
+  }
+  if (job.userId !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Tidak punya izin mengunduh file user lain.' });
   }
   const customName = req.query.name ? `${sanitizeFilename(req.query.name)}.gcode` : job.downloadName;
   res.download(job.filePath, customName);
@@ -714,26 +861,9 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-// Periodic cleanup of temp uploads/outputs older than 2 hours
-setInterval(() => {
-  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
-  for (const [id, m] of models.entries()) {
-    if (m.uploadedAt < cutoff) {
-      try { fs.rmSync(m.filePath, { force: true }); } catch {}
-      models.delete(id);
-    }
-  }
-  for (const [id, j] of gcodeJobs.entries()) {
-    if (j.createdAt < cutoff) {
-      try { fs.rmSync(path.dirname(j.filePath), { recursive: true, force: true }); } catch {}
-      gcodeJobs.delete(id);
-    }
-  }
-}, 30 * 60 * 1000).unref();
-
 const PORT = Number(process.env.PORT) || 3001;
 app.listen(PORT, () => {
   const detected = detectSlicerEngine();
-  console.log(`\n[${WATERMARK} Web Slicer] Server berjalan di http://localhost:${PORT}`);
-  console.log(`[${WATERMARK} Web Slicer] Slicer Engine: ${detected ? `${detected.name} (${detected.path})` : 'NOT FOUND'}`);
+  console.log(`\n[Mikon Slicer — ${WATERMARK}] Server berjalan di http://localhost:${PORT}`);
+  console.log(`[Mikon Slicer] Slicer Engine: ${detected ? `${detected.name} (${detected.path})` : 'NOT FOUND'}`);
 });

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Upload, Flame, Zap, Search, Download } from 'lucide-react';
-import { apiUrl } from '../api.js';
+import { authFetch, authedUrl } from '../api.js';
 import ReportPanel from './ReportPanel.jsx';
 
 export default function GcodeTools({ config, activeJob, onJobUpdated }) {
@@ -48,10 +48,10 @@ export default function GcodeTools({ config, activeJob, onJobUpdated }) {
     setError('');
     setMessage('');
     try {
-      const res = await fetch(apiUrl(endpoint), { method: 'POST', body: buildForm(extra) });
+      const res = await authFetch(endpoint, { method: 'POST', body: buildForm(extra) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memproses G-code');
-      onJobUpdated({ ...data, downloadUrl: apiUrl(data.downloadUrl), printerId, filamentId });
+      onJobUpdated({ ...data, downloadUrl: authedUrl(data.downloadUrl), printerId, filamentId });
       setGcodeFile(null);
       setMessage(typeof successText === 'function' ? successText(data) : successText);
     } catch (err) {

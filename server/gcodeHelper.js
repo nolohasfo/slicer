@@ -427,7 +427,7 @@ export function injectAmsColorChanges(filePath, { bands = [], supportsAms = fals
   const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
 
   const header = [
-    `; === AMS MULTI-COLOR SYSTEM (Mikon Slicer - julio gak sengaja ngepromt bikin ini) ===`,
+    `; === AMS MULTI-COLOR SYSTEM (Mikon Slicer - by lion king 67) ===`,
     ...sortedBands.map((b, i) => {
       const slotInfo = slots.find((s) => s.slot === b.slot);
       return `; Color Band ${i + 1}: Z >= ${b.minZ}mm -> Slot ${b.slot + 1} (${slotInfo?.name || 'Color'} ${slotInfo?.color || ''})`;
@@ -510,7 +510,7 @@ export function applyNonPlanarGcode(filePath, { amplitude = 0.4, maxAngleDeg = 1
 
   const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
   const outLines = [
-    `; === NON-PLANAR SYSTEM ACTIVE (Mikon Slicer - julio gak sengaja ngepromt bikin ini) ===`,
+    `; === NON-PLANAR SYSTEM ACTIVE (Mikon Slicer - by lion king 67) ===`,
     `; Non-Planar Amplitude: ${amp} mm | Max Slope: ${maxAngleDeg} deg | Active Z >= ${minNonPlanarZ.toFixed(2)} mm`,
   ];
 

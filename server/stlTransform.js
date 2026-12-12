@@ -301,7 +301,7 @@ export function computeLayFlatRotation(triangles) {
 
 export function writeBinaryStl(triangles, outPath) {
   const buf = Buffer.alloc(84 + triangles.length * 50);
-  buf.write('Mikon Slicer - julio gak sengaja ngepromt bikin ini', 0, 'ascii');
+  buf.write('Mikon Slicer - by lion king 67', 0, 'ascii');
   buf.writeUInt32LE(triangles.length, 80);
 
   let offset = 84;

@@ -19,13 +19,19 @@ import {
   FileEdit,
   Printer,
   Sliders,
+  HardDrive,
+  Shield,
+  LogOut,
 } from 'lucide-react';
-import { apiUrl } from './api.js';
+import { authFetch, authedUrl, getAuthToken, setAuthToken } from './api.js';
 import Viewport3D from './components/Viewport3D.jsx';
 import SlicePanel from './components/SlicePanel.jsx';
 import ReportPanel from './components/ReportPanel.jsx';
 import GcodeTools from './components/GcodeTools.jsx';
 import BgmPlayer from './components/BgmPlayer.jsx';
+import AuthScreen from './components/AuthScreen.jsx';
+import UserStoragePanel from './components/UserStoragePanel.jsx';
+import AdminPanel from './components/AdminPanel.jsx';
 
 const DEFAULT_TRANSFORM = {
   scaleX: 1,
@@ -45,7 +51,9 @@ const DEFAULT_AMS_SLOTS = [
 ];
 
 export default function App() {
-  const [tab, setTab] = useState('slicer'); // 'slicer' | 'lab'
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [tab, setTab] = useState('slicer'); // 'slicer' | 'lab' | 'storage' | 'admin'
   const [sidebarTab, setSidebarTab] = useState('file'); // 'file' | 'printer' | 'slice'
   const [config, setConfig] = useState(null);
 
@@ -116,8 +124,30 @@ export default function App() {
   const [activeLabJob, setActiveLabJob] = useState(null);
   const fileInputRef = useRef(null);
 
+  // Verify existing auth session on mount
   useEffect(() => {
-    fetch(apiUrl('/api/config'))
+    const token = getAuthToken();
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+    authFetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data) => {
+        setUser(data.user);
+        if (data.user?.role === 'admin') setTab('admin');
+      })
+      .catch(() => {
+        setAuthToken('');
+        setUser(null);
+      })
+      .finally(() => setAuthChecking(false));
+  }, []);
+
+  // Load slicer config only after authenticated
+  useEffect(() => {
+    if (!user) return;
+    authFetch('/api/config')
       .then((r) => r.json())
       .then((data) => {
         setConfig(data);
@@ -128,7 +158,17 @@ export default function App() {
         }));
       })
       .catch(() => setError('Gagal terhubung ke server slicer backend.'));
-  }, []);
+  }, [user]);
+
+  const handleLogout = () => {
+    setAuthToken('');
+    setUser(null);
+    setConfig(null);
+    setObjects([]);
+    setBedResults([]);
+    setGcodePreviews({});
+    setTab('slicer');
+  };
 
   const selectedPrinter = config?.printers.find((p) => p.id === settings.printerId);
 
@@ -199,7 +239,7 @@ export default function App() {
     try {
       const fd = new FormData();
       files.forEach((f) => fd.append('files', f));
-      const res = await fetch(apiUrl('/api/upload-stl'), { method: 'POST', body: fd });
+      const res = await authFetch('/api/upload-stl', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload STL gagal.');
 
@@ -208,7 +248,7 @@ export default function App() {
         id: `${m.modelId}_${Date.now()}_${idx}`,
         modelId: m.modelId,
         filename: m.filename,
-        previewUrl: apiUrl(m.previewUrl),
+        previewUrl: authedUrl(m.previewUrl),
         bounds: m.bounds,
         layFlatRot: m.layFlat,
         layFlat: false,
@@ -247,7 +287,7 @@ export default function App() {
 
   const reAnalyzeObject = async (obj) => {
     try {
-      const res = await fetch(apiUrl('/api/analyze-objects'), {
+      const res = await authFetch('/api/analyze-objects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -289,7 +329,7 @@ export default function App() {
     setError('');
     setStatusMsg('');
     try {
-      const res = await fetch(apiUrl('/api/auto-arrange'), {
+      const res = await authFetch('/api/auto-arrange', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -373,7 +413,7 @@ export default function App() {
     setLoadingPreview(true);
     setError('');
     try {
-      const res = await fetch(apiUrl(bedResult.previewUrl || `/api/gcode/${bedResult.jobId}/preview`));
+      const res = await authFetch(bedResult.previewUrl || `/api/gcode/${bedResult.jobId}/preview`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memuat preview G-code.');
       setGcodePreviews((prev) => ({ ...prev, [bedResult.bedIndex]: data }));
@@ -421,7 +461,7 @@ export default function App() {
         throw new Error(`Bed ${activeBedIndex + 1} kosong. Tambahkan STL atau pilih bed lain.`);
       }
 
-      const res = await fetch(apiUrl('/api/slice-beds'), {
+      const res = await authFetch('/api/slice-beds', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -435,7 +475,7 @@ export default function App() {
 
       const formatted = (data.beds || []).map((b) => ({
         ...b,
-        downloadUrl: apiUrl(b.downloadUrl),
+        downloadUrl: authedUrl(b.downloadUrl),
         previewUrl: b.previewUrl,
         printerId: settings.printerId,
         filamentId: settings.filamentId,
@@ -471,6 +511,59 @@ export default function App() {
     updateObject(selectedObject.id, { transform: nextTransform, layFlat: false });
   };
 
+  const handleLoadModelFromStorage = (m) => {
+    const obj = {
+      id: `${m.modelId}_${Date.now()}`,
+      modelId: m.modelId,
+      filename: m.filename,
+      previewUrl: authedUrl(m.previewUrl),
+      bounds: m.bounds,
+      layFlatRot: m.layFlat,
+      layFlat: false,
+      bedIndex: activeBedIndex,
+      posX: 0,
+      posY: 0,
+      transform: { ...DEFAULT_TRANSFORM },
+      analysis: m.analysis,
+      needsSupport: Boolean(m.analysis?.needsSupport),
+      needsBrim: Boolean(m.analysis?.needsBrim),
+      brimWidth: m.analysis?.recommendedBrimWidth || 0,
+      amsSlot: objects.length % 4,
+      hasEmbeddedColors: Boolean(m.hasEmbeddedColors),
+      detectedColors: m.detectedColors || [],
+    };
+    setObjects((prev) => [...prev, obj]);
+    setSelectedObjectId(obj.id);
+    if (!outputBaseName) setOutputBaseName(m.filename.replace(/\.stl$/i, ''));
+    setViewMode('model');
+    setTab('slicer');
+    setStatusMsg(`"${m.filename}" dimuat dari penyimpanan ke Bed ${activeBedIndex + 1}.`);
+  };
+
+  const handlePreviewFromHistory = (h) => {
+    setTab('slicer');
+    loadGcodePreview({ ...h, bedIndex: activeBedIndex });
+  };
+
+  if (authChecking) {
+    return (
+      <div className="auth-shell">
+        <div className="note-text mono">Memeriksa sesi Mikon Slicer...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthScreen
+        onAuthenticated={(u) => {
+          setUser(u);
+          setTab(u.role === 'admin' ? 'admin' : 'slicer');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       {/* Top Bar */}
@@ -478,7 +571,7 @@ export default function App() {
         <div className="brand">
           <img src="./prc-logo.png" alt="PRC Logo" className="brand-logo" />
           <span>Mikon Slicer</span>
-          <span className="watermark-tag">julio gak sengaja ngepromt bikin ini</span>
+          <span className="watermark-tag">by lion king 67</span>
         </div>
 
         <nav className="nav-tabs">
@@ -487,15 +580,31 @@ export default function App() {
             className={`nav-tab ${tab === 'slicer' ? 'active' : ''}`}
             onClick={() => setTab('slicer')}
           >
-            <Box size={14} /> Multi-Bed STL Slicer
+            <Box size={14} /> STL Slicer
           </button>
           <button
             type="button"
             className={`nav-tab ${tab === 'lab' ? 'active' : ''}`}
             onClick={() => setTab('lab')}
           >
-            <Wrench size={14} /> G-code Lab (Retemp / Speed-Up)
+            <Wrench size={14} /> G-code Lab
           </button>
+          <button
+            type="button"
+            className={`nav-tab ${tab === 'storage' ? 'active' : ''}`}
+            onClick={() => setTab('storage')}
+          >
+            <HardDrive size={14} /> Penyimpanan & History
+          </button>
+          {user.role === 'admin' && (
+            <button
+              type="button"
+              className={`nav-tab ${tab === 'admin' ? 'active' : ''}`}
+              onClick={() => setTab('admin')}
+            >
+              <Shield size={14} /> Admin
+            </button>
+          )}
         </nav>
 
         <div className="topbar-right">
@@ -504,6 +613,14 @@ export default function App() {
             <span className={`engine-dot ${config?.slicerAvailable ? '' : 'offline'}`} />
             {config?.slicerAvailable ? config.slicerEngine : 'Slicer Offline'}
           </div>
+          <div className="user-pill" title={user.email}>
+            <span className="mono" style={{ color: user.role === 'admin' ? 'var(--accent-crimson)' : 'var(--accent-gold)', fontWeight: 600 }}>
+              {user.role === 'admin' ? 'ADMIN' : user.name.split(' ')[0]}
+            </span>
+            <button type="button" className="bgm-btn" onClick={handleLogout} title="Keluar / Logout">
+              <LogOut size={12} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -511,6 +628,14 @@ export default function App() {
         <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)' }}>
           Memuat konfigurasi Mikon Slicer...
         </div>
+      ) : tab === 'admin' && user.role === 'admin' ? (
+        <AdminPanel />
+      ) : tab === 'storage' ? (
+        <UserStoragePanel
+          user={user}
+          onLoadModelToBed={handleLoadModelFromStorage}
+          onPreviewHistory={handlePreviewFromHistory}
+        />
       ) : tab === 'lab' ? (
         <GcodeTools
           config={config}
