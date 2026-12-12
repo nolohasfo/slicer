@@ -211,6 +211,157 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'Mikon Slicer', watermark: WATERMARK });
 });
 
+// ==================== GEMINI AI IMAGE-TO-3D CAD (FOR MIKONCAD) ====================
+
+const VALID_CAD_TYPES = new Set([
+  'box', 'cylinder', 'sphere', 'cone', 'wedge', 'torus',
+  'sub_dome', 'coral_pillar', 'fish_fin', 'diver_capsule',
+]);
+
+app.post('/api/ai/image-to-3d', async (req, res) => {
+  try {
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY belum dipasang di Railway Variables. Ambil gratis di aistudio.google.com/apikey lalu tambahkan ke Railway.',
+      });
+    }
+
+    const { imageBase64, mimeType = 'image/png', promptHint = '' } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ error: 'Gambar tidak ditemukan.' });
+    }
+
+    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const systemPrompt = `You are a precision 3D CAD reconstruction engine for MIKONCAD (a Tinkercad-like 3D CAD editor using Three.js).
+Analyze the uploaded image carefully and reconstruct the 3D object(s) shown in the image as an accurate, multi-part 3D CAD assembly made of primitive shapes.
+
+COORDINATE SYSTEM (Three.js, millimeters):
+- Y is UP. Workplane floor is Y = 0. All objects must sit at or above Y = 0 (never sinking below Y = 0).
+- Workplane spans X in [-90, 90], Z in [-90, 90]. Center the assembly around X = 0, Z = 0.
+- Base primitive dimensions at scale [1, 1, 1] (centered at object's pos):
+  * "box": 24 x 24 x 24 mm (width X, height Y, depth Z)
+  * "cylinder": radius 11 (diameter 22), height 26 mm along Y
+  * "sphere": diameter 24 mm
+  * "cone": base diameter 24, height 28 mm along Y
+  * "wedge": 24 x 22 x 24 mm triangular prism
+  * "torus": outer diameter 30, tube thickness 8, lying flat in XZ
+  * "sub_dome": hemisphere diameter 28, height 14
+  * "coral_pillar": diameter 18, height 34
+  * "fish_fin": 26 x 20 x 6
+  * "diver_capsule": diameter 20, height 34
+
+HOW TO RECONSTRUCT ACCURATELY:
+- If the image shows a HOLLOW BOX / ENCLOSURE / CONTAINER, build it with a flat bottom floor box + 4 thin separate wall boxes (front, back, left, right) so it is genuinely HOLLOW inside! Do NOT make one solid block!
+- If there are separate parts (e.g. a box AND a lid next to it), place both parts neatly side-by-side on Y = 0 with accurate proportions and colors from the image.
+- If there are holes/cutouts/slots/windows, represent them either by splitting the wall around the opening OR adding a part with "isHole": true at the exact cutout position.
+- Compute exact pos[1] (Y center) = bottomY + (baseHeight * scale[1]) / 2 so every part touches cleanly with no floating gaps or sinking below Y = 0.
+- Match the real colors from the image using hex codes (e.g. "#8B5E34" for brown, "#FF9F1C" for orange, etc.).
+- Use between 4 and 28 clean parts for maximum visual fidelity.
+
+Return STRICT JSON matching this schema:
+{
+  "projectName": "short descriptive name in Indonesian",
+  "parts": [
+    {
+      "name": "part name in Indonesian",
+      "type": "box",
+      "pos": [0, 12, 0],
+      "rot": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "color": "#8B5E34",
+      "isHole": false
+    }
+  ]
+}`;
+
+    const userText = promptHint
+      ? `Rekonstruksi gambar ini menjadi model 3D CAD yang akurat di MIKONCAD. Catatan tambahan user: ${promptHint}`
+      : 'Rekonstruksi gambar ini menjadi model 3D CAD yang akurat di MIKONCAD.';
+
+    const geminiRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: systemPrompt + '\n\n' + userText },
+              { inline_data: { mime_type: mimeType, data: cleanBase64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+
+    const geminiJson = await geminiRes.json();
+    if (!geminiRes.ok) {
+      const msg = geminiJson?.error?.message || `Gemini API error (${geminiRes.status})`;
+      return res.status(502).json({ error: `Gemini AI gagal: ${msg}` });
+    }
+
+    const text = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('Respons Gemini bukan JSON valid.');
+      parsed = JSON.parse(match[0]);
+    }
+
+    const rawParts = Array.isArray(parsed?.parts) ? parsed.parts : [];
+    const parts = rawParts
+      .slice(0, 35)
+      .map((p, idx) => {
+        const type = VALID_CAD_TYPES.has(p.type) ? p.type : 'box';
+        const pos = Array.isArray(p.pos) && p.pos.length === 3
+          ? p.pos.map((v, i) => {
+              const n = Number(v) || 0;
+              return i === 1 ? Math.max(0.5, Math.min(160, +n.toFixed(1))) : Math.max(-95, Math.min(95, +n.toFixed(1)));
+            })
+          : [0, 12, 0];
+        const rot = Array.isArray(p.rot) && p.rot.length === 3
+          ? p.rot.map((v) => +(Number(v) || 0).toFixed(3))
+          : [0, 0, 0];
+        const scale = Array.isArray(p.scale) && p.scale.length === 3
+          ? p.scale.map((v) => Math.max(0.05, Math.min(6, +(Number(v) || 1).toFixed(3))))
+          : [1, 1, 1];
+        const color = /^#[0-9a-fA-F]{6}$/.test(p.color || '') ? p.color : '#FF9F1C';
+        return {
+          name: String(p.name || `Bagian ${idx + 1}`).slice(0, 40),
+          type,
+          pos,
+          rot,
+          scale,
+          color,
+          isHole: Boolean(p.isHole),
+        };
+      });
+
+    if (!parts.length) {
+      return res.status(422).json({ error: 'Gemini AI tidak dapat mengenali bentuk 3D dari gambar ini.' });
+    }
+
+    res.json({
+      projectName: String(parsed?.projectName || 'Model AI 3D').slice(0, 50),
+      parts,
+      model,
+    });
+  } catch (err) {
+    console.error('[AI IMAGE-TO-3D ERROR]', err);
+    res.status(500).json({ error: `Gagal memproses Gemini AI 3D: ${err.message}` });
+  }
+});
+
 app.get('/api/config', (_req, res) => {
   const detected = detectSlicerEngine();
   res.json({
