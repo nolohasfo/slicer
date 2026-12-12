@@ -50,6 +50,9 @@ import {
   getSliceHistoryByJobId,
   deleteSliceHistory,
   getUserStorageSummary,
+  listUserPresets,
+  saveUserPreset,
+  deleteUserPreset,
   adminListUsers,
   adminGetUserDetail,
   adminResetUserPassword,
@@ -241,6 +244,25 @@ app.delete('/api/user/models/:modelId', requireAuth, (req, res) => {
 app.delete('/api/user/history/:jobId', requireAuth, (req, res) => {
   const ok = deleteSliceHistory(sanitizeId(req.params.jobId), req.user.id, req.user.role === 'admin');
   if (!ok) return res.status(404).json({ error: 'History slice tidak ditemukan.' });
+  res.json({ deleted: true });
+});
+
+app.get('/api/user/presets', requireAuth, (req, res) => {
+  res.json({ presets: listUserPresets(req.user.id) });
+});
+
+app.post('/api/user/presets', requireAuth, (req, res) => {
+  try {
+    const preset = saveUserPreset(req.user.id, req.body || {});
+    res.json({ preset });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/user/presets/:presetId', requireAuth, (req, res) => {
+  const ok = deleteUserPreset(sanitizeId(req.params.presetId), req.user.id);
+  if (!ok) return res.status(404).json({ error: 'Preset tidak ditemukan.' });
   res.json({ deleted: true });
 });
 

@@ -101,7 +101,7 @@ export function verifyToken(token) {
 // Persistent JSON database
 function loadDb() {
   if (!fs.existsSync(DB_PATH)) {
-    const initial = { users: [], models: [], history: [] };
+    const initial = { users: [], models: [], history: [], presets: [] };
     fs.writeFileSync(DB_PATH, JSON.stringify(initial, null, 2), 'utf8');
     return initial;
   }
@@ -111,9 +111,10 @@ function loadDb() {
       users: Array.isArray(raw.users) ? raw.users : [],
       models: Array.isArray(raw.models) ? raw.models : [],
       history: Array.isArray(raw.history) ? raw.history : [],
+      presets: Array.isArray(raw.presets) ? raw.presets : [],
     };
   } catch {
-    return { users: [], models: [], history: [] };
+    return { users: [], models: [], history: [], presets: [] };
   }
 }
 
@@ -346,6 +347,36 @@ export function getUserStorageSummary(userId) {
     models,
     history,
   };
+}
+
+// Per-user custom slicing presets
+export function listUserPresets(userId) {
+  return db.presets.filter((p) => p.userId === userId);
+}
+
+export function saveUserPreset(userId, { name, settings }) {
+  const cleanName = String(name || '').trim();
+  if (cleanName.length < 2) throw new Error('Nama preset minimal 2 karakter.');
+  if (!settings || typeof settings !== 'object') throw new Error('Data preset tidak valid.');
+
+  const preset = {
+    id: 'p_' + crypto.randomBytes(5).toString('hex'),
+    userId,
+    name: cleanName.slice(0, 48),
+    settings,
+    createdAt: Date.now(),
+  };
+  db.presets.unshift(preset);
+  saveDb();
+  return preset;
+}
+
+export function deleteUserPreset(presetId, userId) {
+  const idx = db.presets.findIndex((p) => p.id === presetId && p.userId === userId);
+  if (idx === -1) return false;
+  db.presets.splice(idx, 1);
+  saveDb();
+  return true;
 }
 
 // Admin operations

@@ -11,6 +11,8 @@ import {
   Trash2,
   Sparkles,
   LogOut,
+  Bookmark,
+  Save,
 } from 'lucide-react';
 
 export default function SlicePanel({
@@ -23,7 +25,12 @@ export default function SlicePanel({
   outputBaseName,
   onOutputBaseNameChange,
   hasEmbeddedColors = false,
+  userPresets = [],
+  onSaveUserPreset,
+  onApplyUserPreset,
+  onDeleteUserPreset,
 }) {
+  const [newPresetName, setNewPresetName] = React.useState('');
   const selectedPrinter = config.printers.find((p) => p.id === settings.printerId) || config.printers[0];
   const selectedFilament = config.filaments.find((f) => f.id === settings.filamentId) || config.filaments[0];
 
@@ -216,6 +223,66 @@ export default function SlicePanel({
             </button>
           ))}
         </div>
+      </div>
+
+      {/* 3b. Preset Slicing Pribadi User */}
+      <div className="section-card">
+        <div className="section-title">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Bookmark size={14} /> Preset Pribadi Saya ({userPresets.length})
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            type="text"
+            placeholder="Nama preset (mis: PLA+ Casing Cepat)"
+            value={newPresetName}
+            onChange={(e) => setNewPresetName(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ whiteSpace: 'nowrap' }}
+            disabled={!newPresetName.trim() || !onSaveUserPreset}
+            onClick={() => {
+              onSaveUserPreset(newPresetName.trim());
+              setNewPresetName('');
+            }}
+          >
+            <Save size={12} /> Simpan
+          </button>
+        </div>
+        {userPresets.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {userPresets.map((up) => (
+              <div
+                key={up.id}
+                className={`storage-item ${settings.presetId === up.id ? 'active' : ''}`}
+                style={{ padding: '6px 9px', cursor: 'pointer' }}
+                onClick={() => onApplyUserPreset && onApplyUserPreset(up)}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600 }}>{up.name}</div>
+                  <div className="note-text mono">
+                    {up.settings?.layerHeight}mm · {up.settings?.wallLoops}w · {up.settings?.infillDensity}% · {up.settings?.nozzleTemp}°C
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: '0 6px', height: 24 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteUserPreset && onDeleteUserPreset(up.id);
+                  }}
+                  title="Hapus preset pribadi"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 4. Detail Parameter Slicing + Easy-Remove Support + Auto Brim/Support */}

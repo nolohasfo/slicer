@@ -122,6 +122,7 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState('');
   const [bedResults, setBedResults] = useState([]); // array of sliced bed results
   const [activeLabJob, setActiveLabJob] = useState(null);
+  const [userPresets, setUserPresets] = useState([]);
   const fileInputRef = useRef(null);
 
   // Verify existing auth session on mount
@@ -158,7 +159,41 @@ export default function App() {
         }));
       })
       .catch(() => setError('Gagal terhubung ke server slicer backend.'));
+
+    authFetch('/api/user/presets')
+      .then((r) => (r.ok ? r.json() : { presets: [] }))
+      .then((d) => setUserPresets(d.presets || []))
+      .catch(() => {});
   }, [user]);
+
+  const handleSaveUserPreset = async (name) => {
+    try {
+      const res = await authFetch('/api/user/presets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, settings }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan preset.');
+      setUserPresets((prev) => [data.preset, ...prev]);
+      setStatusMsg(`Preset pribadi "${data.preset.name}" berhasil disimpan!`);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleApplyUserPreset = (preset) => {
+    if (!preset?.settings) return;
+    setSettings((prev) => ({ ...prev, ...preset.settings, presetId: preset.id }));
+    setStatusMsg(`Preset pribadi "${preset.name}" diterapkan.`);
+  };
+
+  const handleDeleteUserPreset = async (presetId) => {
+    const res = await authFetch(`/api/user/presets/${presetId}`, { method: 'DELETE' });
+    if (res.ok) {
+      setUserPresets((prev) => prev.filter((p) => p.id !== presetId));
+    }
+  };
 
   const handleLogout = () => {
     setAuthToken('');
@@ -1113,6 +1148,10 @@ export default function App() {
                 outputBaseName={outputBaseName}
                 onOutputBaseNameChange={setOutputBaseName}
                 hasEmbeddedColors={hasEmbeddedColors}
+                userPresets={userPresets}
+                onSaveUserPreset={handleSaveUserPreset}
+                onApplyUserPreset={handleApplyUserPreset}
+                onDeleteUserPreset={handleDeleteUserPreset}
               />
 
               <div className="sidebar-step-nav">
